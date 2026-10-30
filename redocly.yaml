@@ -1,0 +1,6 @@
+extends:
+  - recommended
+
+rules:
+  # В схеме намеренно указаны продакшен-заглушка и локальный сервер из README.
+  no-server-example.com: off

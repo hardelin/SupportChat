@@ -4,11 +4,11 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  // Прокси пересылает запросы с путём /api на локальный бэкенд,
+  // Прокси пересылает запросы с путём /v1 на локальный бэкенд,
   // поэтому фронтенду не нужен CORS.
   server: {
     proxy: {
-      '/api': 'http://localhost:5000',
+      '/v1': 'http://localhost:5000',
     },
   },
 })
