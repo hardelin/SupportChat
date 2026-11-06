@@ -25,6 +25,29 @@
 Демонстрационная версия реализует только те методы, которые нужны форме отправки.
 Остальные методы из `API.yaml` появятся в следующих лабораторных.
 
+## Что сделано в лабораторной 2
+
+Архитектурная документация лежит в [`docs/`](docs/README.md) и описывает
+целевую систему с PostgreSQL, а не только демонстрационный срез.
+
+| Артефакт | Файл | Что внутри |
+| --- | --- | --- |
+| C4 Context | [`docs/c4/01-context.md`](docs/c4/01-context.md) | Посетитель, оператор, сайт, репозиторий базы знаний |
+| C4 Container | [`docs/c4/02-container.md`](docs/c4/02-container.md) | Виджет, консоль, API, PostgreSQL, статический хостинг |
+| C4 Component | [`docs/c4/03-component-api.md`](docs/c4/03-component-api.md) | Слои Presentation / Application / Data и компоненты API |
+| C4 Code | [`docs/c4/04-code-classes.md`](docs/c4/04-code-classes.md) | Доменные классы, перечисления, интерфейсы репозиториев |
+| Sequence: отправка | [`docs/c4/05-sequence-send-message.md`](docs/c4/05-sequence-send-message.md) | Посетитель отправляет сообщение |
+| Sequence: получение | [`docs/c4/06-sequence-receive-message.md`](docs/c4/06-sequence-receive-message.md) | Оператор получает сообщения через polling |
+| Sequence: база знаний | [`docs/c4/07-sequence-knowledge-base.md`](docs/c4/07-sequence-knowledge-base.md) | Подсказки из статей (Ф-1) |
+| Sequence: CSAT | [`docs/c4/08-sequence-rating.md`](docs/c4/08-sequence-rating.md) | Оценка после закрытия диалога (Ф-2) |
+| Логическая схема БД | [`docs/data/logical-schema.md`](docs/data/logical-schema.md) | Отношения, атрибуты, PK/UK/FK, индексы |
+| Физическая схема БД | [`docs/data/physical-schema.sql`](docs/data/physical-schema.sql) | DDL для PostgreSQL 18 с комментариями |
+| ADR | [`docs/adr/README.md`](docs/adr/README.md) | PostgreSQL, polling, слоистый бэкенд, visitorToken |
+
+Ключевые решения: REST уровня 2, polling раз в 3 секунды, один экземпляр API,
+PostgreSQL 18, явный SQL на Npgsql, анонимный `visitorToken` с хранением только
+хеша и `Idempotency-Key` на 24 часа.
+
 ## Требования
 
 * .NET 10 SDK: <https://dotnet.microsoft.com/en-us/download/dotnet/10.0>
@@ -37,6 +60,11 @@
 ├── PRD.md                   # продуктовая спецификация
 ├── redocly.yaml             # настройки линтера OpenAPI
 ├── Chat.slnx                # solution для C#
+├── docs/                    # архитектурная документация лабораторной 2
+│   ├── README.md            # индекс документации и ключевые решения
+│   ├── c4/                  # C4-диаграммы и sequence-диаграммы
+│   ├── data/                # логическая и физическая схемы БД
+│   └── adr/                 # архитектурные решения
 ├── src/
 │   └── ChatApi/             # бэкенд: ASP.NET Core Minimal API
 │       ├── Program.cs       # точка входа и методы API
@@ -183,3 +211,4 @@ npx @redocly/cli lint API.yaml
 
 * [PRD.md](PRD.md) — продуктовые требования и сценарии.
 * [API.yaml](API.yaml) — полное описание API в формате OpenAPI 3.1.
+* [docs/README.md](docs/README.md) — архитектура, C4-диаграммы, схемы БД и ADR.
