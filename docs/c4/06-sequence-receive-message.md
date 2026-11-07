@@ -28,7 +28,7 @@ sequenceDiagram
             Service->>Repo: ListAfter(id, after, limit)
             Repo->>DB: SELECT message_no для after
             DB-->>Repo: message_no
-            Repo->>DB: SELECT * FROM messages WHERE conversation_id = :id AND message_no > :after ORDER BY message_no LIMIT :limit
+            Repo->>DB: SELECT * FROM messages<br/>WHERE conversation_id = :id<br/>AND message_no > :after<br/>ORDER BY message_no LIMIT :limit
             DB-->>Repo: строки
             Repo-->>Service: Message[]
             alt Есть новые сообщения

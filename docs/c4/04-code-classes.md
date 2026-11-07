@@ -1,8 +1,9 @@
 # C4: классы домена (Code, опционально)
 
-**Уровень:** Code. Диаграмма показывает доменные объекты, перечисления и
-интерфейсы репозиториев. DTO API (`ConversationResponse`, `MessageResponse`,
-`RatingResponse`) не дублируются: они собираются в Presentation из домена.
+**Уровень:** Code. Диаграмма показывает доменные объекты и перечисления.
+Интерфейсы репозиториев вынесены в таблицу ниже, чтобы не перегружать схему
+связями. DTO API (`ConversationResponse`, `MessageResponse`, `RatingResponse`)
+не дублируются: они собираются в Presentation из домена.
 
 ```mermaid
 classDiagram
@@ -121,53 +122,6 @@ classDiagram
         rating_submitted
     }
 
-    class ConversationRepository {
-        <<interface>>
-        +GetByIdAsync(Guid id)
-        +ListAsync(status, assignedTo, cursor, limit)
-        +CreateAsync(Conversation conversation)
-        +UpdateStatusAsync(Guid id, ConversationStatus status, Resolution? resolution)
-        +CountQueueAsync()
-        +GetFirstResponseAsync(Guid id)
-    }
-
-    class MessageRepository {
-        <<interface>>
-        +ListAfterAsync(Guid conversationId, Guid? afterId, int limit)
-        +AddAsync(Message message)
-    }
-
-    class RatingRepository {
-        <<interface>>
-        +UpsertAsync(Rating rating)
-    }
-
-    class OperatorRepository {
-        <<interface>>
-        +FindByEmailAsync(string email)
-        +CreateSessionAsync(OperatorSession session)
-        +RevokeSessionAsync(Guid sessionId)
-    }
-
-    class ArticleRepository {
-        <<interface>>
-        +SearchPublishedAsync(string query, int limit)
-        +GetPublishedByIdAsync(Guid id)
-    }
-
-    class IdempotencyRepository {
-        <<interface>>
-        +FindAsync(Guid key)
-        +SaveAsync(IdempotencyRecord record)
-        +DeleteExpiredAsync(DateTimeOffset now)
-    }
-
-    class AnalyticsRepository {
-        <<interface>>
-        +AppendAsync(AnalyticsEvent @event)
-        +GetMetricsAsync(DateTimeOffset from, DateTimeOffset to)
-    }
-
     Conversation "1" --> "*" Message : содержит
     Conversation "1" --> "0..1" VisitorAccess : защищён
     Conversation "1" --> "0..1" Rating : оценён
@@ -182,14 +136,19 @@ classDiagram
     Conversation --> Resolution
     Message --> MessageAuthorType
     AnalyticsEvent --> AnalyticsEventType
-    ConversationRepository ..> Conversation
-    MessageRepository ..> Message
-    RatingRepository ..> Rating
-    OperatorRepository ..> Operator
-    ArticleRepository ..> KnowledgeArticle
-    IdempotencyRepository ..> IdempotencyRecord
-    AnalyticsRepository ..> AnalyticsEvent
 ```
+
+## Интерфейсы репозиториев
+
+| Интерфейс | Основные методы | Назначение |
+| --- | --- | --- |
+| `ConversationRepository` | `GetByIdAsync`, `ListAsync`, `CreateAsync`, `UpdateStatusAsync`, `CountQueueAsync`, `GetFirstResponseAsync` | Диалоги, очередь и первая ответная реакция |
+| `MessageRepository` | `ListAfterAsync`, `AddAsync` | Сообщения и `after`-пагинация |
+| `RatingRepository` | `UpsertAsync` | Одна оценка CSAT на диалог |
+| `OperatorRepository` | `FindByEmailAsync`, `CreateSessionAsync`, `RevokeSessionAsync` | Операторы и сессии |
+| `ArticleRepository` | `SearchPublishedAsync`, `GetPublishedByIdAsync` | Опубликованные статьи базы знаний |
+| `IdempotencyRepository` | `FindAsync`, `SaveAsync`, `DeleteExpiredAsync` | Ключи идемпотентности |
+| `AnalyticsRepository` | `AppendAsync`, `GetMetricsAsync` | События и метрики |
 
 ## Пояснения
 

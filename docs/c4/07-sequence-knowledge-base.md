@@ -19,7 +19,7 @@ sequenceDiagram
     Note right of Widget: query — первые 500 символов текста
     API->>Service: SearchPublished(query, limit)
     Service->>Repo: SearchPublished(query, limit)
-    Repo->>DB: SELECT ... WHERE is_published AND search_vector @@ plainto_tsquery('russian', :query) ORDER BY rank LIMIT :limit
+    Repo->>DB: SELECT ...<br/>WHERE is_published<br/>AND search_vector @@ plainto_tsquery('russian', :query)<br/>ORDER BY rank LIMIT :limit
     DB-->>Repo: строки
     Repo-->>Service: KnowledgeArticleSummary[]
     alt Статьи найдены

@@ -34,7 +34,7 @@ sequenceDiagram
             API-->>Widget: Error 409
         else Статус closed
             Service->>RatingRepo: Upsert(rating)
-            RatingRepo->>DB: INSERT ... ON CONFLICT (conversation_id) DO UPDATE
+            RatingRepo->>DB: INSERT ...<br/>ON CONFLICT (conversation_id) DO UPDATE
             DB-->>RatingRepo: Rating
             RatingRepo-->>Service: Rating
             Service-->>API: Rating

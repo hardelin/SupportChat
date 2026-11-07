@@ -8,90 +8,86 @@
 ## Диаграмма
 
 ```mermaid
-C4Component
-    title Support Chat API — компоненты
+flowchart TB
+    subgraph api["Support Chat API"]
+        direction TB
+        subgraph pres["Presentation"]
+            direction LR
+            rest["REST endpoints<br/><em>Minimal API</em>"]
+            auth["Auth, limits, errors<br/><em>Middleware</em>"]
+        end
+        subgraph app["Application"]
+            direction LR
+            chatSvc["ChatService<br/><em>диалоги, сообщения, оценки</em>"]
+            kbSvc["KnowledgeBaseService<br/><em>поиск статей</em>"]
+            sessionSvc["OperatorSessionService<br/><em>вход и сессии</em>"]
+            platformSvc["Idempotency & Analytics<br/><em>повторы, события, метрики</em>"]
+        end
+        subgraph data["Data / Npgsql"]
+            direction LR
+            chatRepo["ChatRepository<br/><em>диалоги, сообщения, оценки</em>"]
+            directoryRepo["DirectoryRepository<br/><em>операторы, сессии, статьи</em>"]
+            platformRepo["PlatformRepository<br/><em>ключи, события</em>"]
+        end
+        jobs["Background jobs<br/><em>IHostedService</em>"]
+    end
 
-    Container_Boundary(api, "Support Chat API") {
-        Component(restConversations, "Conversation endpoints", "Minimal API", "POST /v1/conversations, GET /v1/conversations, GET/PATCH /v1/conversations/{id}")
-        Component(restMessages, "Message endpoints", "Minimal API", "GET/POST /v1/conversations/{id}/messages")
-        Component(restRatings, "Rating endpoint", "Minimal API", "PUT /v1/conversations/{id}/rating")
-        Component(restKb, "Knowledge base endpoints", "Minimal API", "GET /v1/knowledge-base/articles[/{id}]")
-        Component(restSessions, "Operator session endpoints", "Minimal API", "POST /v1/operator-sessions, DELETE /v1/operator-sessions/{id}")
+    db[("PostgreSQL 18<br/><em>support_chat</em>")]
 
-        Component(auth, "Auth, limits and errors", "Middleware", "JWT и visitorToken, rate limiting, единый Error, CORS")
+    rest -->|"проверяет доступ"| auth
+    rest -->|"сценарии"| chatSvc
+    rest -->|"статьи"| kbSvc
+    rest -->|"сессии"| sessionSvc
+    sessionSvc -->|"JWT"| auth
 
-        Component(conversationSvc, "ConversationService", "Application", "Создание, выборка, очередь, взятие и закрытие диалога")
-        Component(messageSvc, "MessageService", "Application", "Валидация, доступ, порядок сообщений, системные сообщения")
-        Component(ratingSvc, "RatingService", "Application", "CSAT только для закрытого диалога")
-        Component(kbSvc, "KnowledgeBaseService", "Application", "Поиск опубликованных статей и выдача подсказок")
-        Component(sessionSvc, "OperatorSessionService", "Application", "Вход, выпуск JWT, завершение сессии")
-        Component(idempotencySvc, "IdempotencyService", "Application", "Повтор запроса в течение 24 часов")
-        Component(analyticsSvc, "AnalyticsService", "Application", "События и расчёт метрик")
+    chatSvc -->|"чтение / запись"| chatRepo
+    chatSvc -->|"повторы и события"| platformSvc
+    kbSvc -->|"поиск"| directoryRepo
+    sessionSvc -->|"операторы"| directoryRepo
+    platformSvc -->|"чтение / запись"| platformRepo
 
-        Component(conversationRepo, "ConversationRepository", "Data / Npgsql", "SQL по conversations, очередью и первой ответной реакцией")
-        Component(messageRepo, "MessageRepository", "Data / Npgsql", "SQL по messages и after-пагинации")
-        Component(directoryRepo, "DirectoryRepository", "Data / Npgsql", "operators, operator_sessions, knowledge_articles")
-        Component(idempotencyRepo, "IdempotencyRepository", "Data / Npgsql", "idempotency_records")
-        Component(analyticsRepo, "AnalyticsRepository", "Data / Npgsql", "analytics_events и агрегаты")
+    jobs -->|"автозакрытие"| chatSvc
+    jobs -->|"очистка"| platformRepo
 
-        Component(jobs, "Background jobs", "IHostedService", "Автозакрытие через 7 дней, очистка данных, истёкшие сессии")
-    }
+    chatRepo -->|"SQL"| db
+    directoryRepo -->|"SQL"| db
+    platformRepo -->|"SQL"| db
 
-    ContainerDb(db, "PostgreSQL 18", "PostgreSQL", "Таблицы из docs/data/physical-schema.sql")
-
-    Rel(restConversations, auth, "Проверяет доступ")
-    Rel(restMessages, auth, "Проверяет доступ")
-    Rel(restRatings, auth, "Проверяет доступ")
-    Rel(restSessions, auth, "Проверяет доступ")
-
-    Rel(restConversations, conversationSvc, "Вызывает")
-    Rel(restMessages, messageSvc, "Вызывает")
-    Rel(restRatings, ratingSvc, "Вызывает")
-    Rel(restKb, kbSvc, "Вызывает")
-    Rel(restSessions, sessionSvc, "Вызывает")
-
-    Rel(conversationSvc, conversationRepo, "Читает и пишет")
-    Rel(conversationSvc, idempotencySvc, "Проверяет повтор")
-    Rel(conversationSvc, analyticsSvc, "Публикует события")
-    Rel(messageSvc, messageRepo, "Читает и пишет")
-    Rel(messageSvc, idempotencySvc, "Проверяет повтор")
-    Rel(messageSvc, analyticsSvc, "Публикует события")
-    Rel(ratingSvc, conversationRepo, "Проверяет статус")
-    Rel(ratingSvc, analyticsSvc, "Публикует события")
-    Rel(kbSvc, directoryRepo, "Ищет статьи")
-    Rel(sessionSvc, directoryRepo, "Проверяет оператора")
-    Rel(sessionSvc, auth, "Выпускает JWT")
-    Rel(idempotencySvc, idempotencyRepo, "Читает и пишет")
-    Rel(analyticsSvc, analyticsRepo, "Пишет события")
-    Rel(jobs, conversationSvc, "Закрывает неактивные")
-    Rel(jobs, analyticsRepo, "Пишет служебные события")
-
-    Rel(conversationRepo, db, "SQL")
-    Rel(messageRepo, db, "SQL")
-    Rel(directoryRepo, db, "SQL")
-    Rel(idempotencyRepo, db, "SQL")
-    Rel(analyticsRepo, db, "SQL")
+    classDef boundary fill:#1b2a3a,stroke:#3d5a78,color:#dbe7f3
+    classDef component fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef database fill:#2b5b84,stroke:#1d3f5c,color:#fff
+    class api,pres,app,data boundary
+    class rest,auth,chatSvc,kbSvc,sessionSvc,platformSvc,chatRepo,directoryRepo,platformRepo,jobs component
+    class db database
 ```
 
 ## Ответственность компонентов
 
+На диаграмме компоненты сгруппированы, чтобы не перегружать визуальную схему:
+`ChatService` объединяет сценарии диалогов, сообщений и оценок, а репозитории
+сгруппированы по данным. Детальное деление перечислено ниже.
+
 | Компонент | Ответственность | Основные методы API |
 | --- | --- | --- |
-| Conversation endpoints | Валидация path/query, вызовы сценариев, коды ответов | `POST/GET /v1/conversations`, `GET/PATCH /v1/conversations/{id}` |
-| Message endpoints | Приём и выдача сообщений, `after`, `limit` | `GET/POST /v1/conversations/{id}/messages` |
-| Rating endpoint | Приём CSAT только от владельца | `PUT /v1/conversations/{id}/rating` |
-| Knowledge base endpoints | Поиск и выдача статьи | `GET /v1/knowledge-base/articles[/{id}]` |
-| Operator session endpoints | Вход и выход оператора | `POST/DELETE /v1/operator-sessions` |
-| Auth, limits and errors | Единая аутентификация, `401/403`, `429`, формат `Error` | защищённые методы; для публичной базы знаний — только `Error` |
-| ConversationService | Статусы, очередь, назначение, закрытие, системные сообщения | `POST/GET/PATCH` диалогов |
-| MessageService | Проверка роли и статуса, порядок, идемпотентность отправки | `GET/POST` сообщений |
-| RatingService | Один CSAT на диалог, `409` до закрытия | `PUT` оценки |
-| KnowledgeBaseService | Поиск по `search_vector`, скрытие пустых подсказок | `GET` статей |
-| OperatorSessionService | Проверка пароля, JWT RS256, отзыв сессии | `POST/DELETE` сессий |
-| IdempotencyService | Хеш запроса, ответ первого запроса, TTL 24 часа | создание диалога и сообщения |
-| AnalyticsService | События из раздела 13 PRD, агрегаты для отчёта | нет публичного метода |
-| Repositories | SQL, транзакции, маппинг строк в домен | — |
-| Background jobs | Периодические правила, не зависящие от запроса | — |
+| REST endpoints | Валидация path/query, вызовы сценариев, коды ответов | все методы `/v1` |
+| Auth, limits and errors | Аутентификация, `401/403`, `429`, единый `Error` | защищённые методы; для публичной базы знаний — только `Error` |
+| ChatService | Статусы, очередь, назначение, сообщения, системные сообщения, CSAT | `POST/GET/PATCH` диалогов, `GET/POST` сообщений, `PUT` оценки |
+| KnowledgeBaseService | Поиск опубликованных статей по `search_vector` | `GET /v1/knowledge-base/articles[/{id}]` |
+| OperatorSessionService | Проверка пароля, JWT RS256, отзыв сессии | `POST/DELETE /v1/operator-sessions` |
+| Idempotency & Analytics | Хеш запроса, ответ первого запроса, TTL 24 часа, события и метрики | создание диалога и отправка сообщения |
+| ChatRepository | SQL по диалогам, сообщениям и оценкам, `after`-пагинация | — |
+| DirectoryRepository | SQL по операторам, сессиям и статьям базы знаний | — |
+| PlatformRepository | SQL по ключам идемпотентности и событиям аналитики | — |
+| Background jobs | Автозакрытие через 7 дней, очистка данных, истёкшие сессии | — |
+
+### Детальное деление внутри групп
+
+| Группа | Входит |
+| --- | --- |
+| ChatService | `ConversationService`, `MessageService`, `RatingService` |
+| ChatRepository | `ConversationRepository`, `MessageRepository`, `RatingRepository` |
+| DirectoryRepository | `OperatorRepository`, `ArticleRepository` |
+| PlatformRepository | `IdempotencyRepository`, `AnalyticsRepository` |
 
 ## Правила слоёв
 

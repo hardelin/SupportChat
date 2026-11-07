@@ -6,22 +6,25 @@
 ## Диаграмма
 
 ```mermaid
-C4Context
-    title Support Chat — контекст
+flowchart LR
+    visitor["Посетитель<br/><em>пользователь сайта</em>"]
+    operator["Оператор<br/><em>сотрудник поддержки</em>"]
+    site["Сайт компании<br/><em>внешняя система</em>"]
+    kb["Репозиторий базы знаний<br/><em>Markdown-статьи</em>"]
+    chat["Support Chat<br/><em>виджет, консоль, API, БД</em>"]
 
-    Person(visitor, "Посетитель", "Анонимный пользователь сайта. Открывает виджет, пишет в поддержку, ставит оценку.")
-    Person(operator, "Оператор", "Сотрудник поддержки. Входит в консоль, берёт диалоги из очереди и отвечает.")
+    visitor -->|"открывает"| site
+    site -->|"загружает виджет"| chat
+    visitor -->|"пишет, читает, оценивает"| chat
+    operator -->|"ведёт диалоги"| chat
+    kb -->|"публикует статьи"| chat
 
-    System(supportChat, "Support Chat", "Чат техподдержки: виджет на сайте, консоль оператора, REST API и база данных.")
-
-    System_Ext(site, "Сайт компании", "Страница, на которой установлен виджет. Виджет читает её адрес для sourceUrl.")
-    System_Ext(knowledgeBaseRepo, "Репозиторий базы знаний", "Markdown-статьи. Публикуются в систему при деплое; интерфейса редактирования нет.")
-
-    Rel(visitor, site, "Открывает страницу")
-    Rel(site, supportChat, "Загружает виджет")
-    Rel(visitor, supportChat, "Пишет сообщения, читает ответы, ставит оценку")
-    Rel(operator, supportChat, "Входит, ведёт очередь, отвечает, закрывает диалоги")
-    Rel(knowledgeBaseRepo, supportChat, "Передаёт опубликованные статьи при деплое")
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef system fill:#1168bd,stroke:#0b4a86,color:#fff
+    classDef external fill:#8c8c8c,stroke:#5f5f5f,color:#fff
+    class visitor,operator person
+    class chat system
+    class site,kb external
 ```
 
 ## Акторы и системы

@@ -6,31 +6,40 @@
 ## Диаграмма
 
 ```mermaid
-C4Container
-    title Support Chat — контейнеры
+flowchart TB
+    visitor["Посетитель<br/><em>пользователь сайта</em>"]
+    operator["Оператор<br/><em>сотрудник поддержки</em>"]
+    site["Сайт компании<br/><em>внешняя система</em>"]
+    kb["Репозиторий базы знаний<br/><em>Markdown-статьи</em>"]
 
-    Person(visitor, "Посетитель", "Пользователь сайта")
-    Person(operator, "Оператор", "Сотрудник поддержки")
+    subgraph support["Support Chat"]
+        direction TB
+        host["Статический хостинг<br/><em>Nginx / CDN</em>"]
+        widget["Виджет посетителя<br/><em>React + TypeScript</em>"]
+        console["Консоль оператора<br/><em>React + TypeScript</em>"]
+        api["Support Chat API<br/><em>ASP.NET Core / .NET 10</em>"]
+        db[("PostgreSQL 18<br/><em>все данные</em>")]
+    end
 
-    System_Ext(site, "Сайт компании", "Страница с виджетом")
-    System_Ext(knowledgeBaseRepo, "Репозиторий базы знаний", "Markdown-статьи")
+    visitor -->|"открывает"| site
+    site -->|"загружает"| widget
+    visitor -->|"пишет, читает"| widget
+    operator -->|"работает"| console
+    host -->|"статика"| widget
+    host -->|"статика"| console
+    widget -->|"HTTPS / JSON"| api
+    console -->|"HTTPS / JSON"| api
+    api -->|"Npgsql"| db
+    kb -->|"публикует статьи"| api
 
-    Container(staticHost, "Статический хостинг", "Nginx / CDN", "Отдаёт JS, CSS и HTML виджета и консоли.")
-    Container(widget, "Виджет посетителя", "React + TypeScript", "Встраиваемый чат: создание диалога, переписка, подсказки, оценка.")
-    Container(console, "Консоль оператора", "React + TypeScript", "Очередь, карточка диалога, ответы и закрытие.")
-    Container(api, "Support Chat API", "ASP.NET Core / .NET 10", "REST API, аутентификация, бизнес-правила, polling и фоновые задачи.")
-    ContainerDb(db, "PostgreSQL 18", "PostgreSQL", "Диалоги, сообщения, оценки, сессии, статьи, идемпотентность, события.")
-
-    Rel(visitor, site, "Открывает страницу")
-    Rel(site, widget, "Загружает скрипт виджета")
-    Rel(visitor, widget, "Пишет и читает сообщения")
-    Rel(operator, console, "Работает в браузере")
-    Rel(widget, api, "HTTPS / JSON", "REST, Bearer visitorToken")
-    Rel(console, api, "HTTPS / JSON", "REST, Bearer JWT")
-    Rel(staticHost, widget, "Отдаёт статические файлы", "HTTPS")
-    Rel(staticHost, console, "Отдаёт статические файлы", "HTTPS")
-    Rel(api, db, "Npgsql / SQL", "TCP 5432")
-    Rel(knowledgeBaseRepo, api, "Публикует статьи при деплое", "CI/CD")
+    classDef person fill:#08427b,stroke:#052e56,color:#fff
+    classDef external fill:#8c8c8c,stroke:#5f5f5f,color:#fff
+    classDef container fill:#438dd5,stroke:#2e6295,color:#fff
+    classDef database fill:#2b5b84,stroke:#1d3f5c,color:#fff
+    class visitor,operator person
+    class site,kb external
+    class host,widget,console,api container
+    class db database
 ```
 
 ## Контейнеры

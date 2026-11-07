@@ -12,7 +12,7 @@
 | C4 Context | [`c4/01-context.md`](c4/01-context.md) | система и внешние акторы |
 | C4 Container | [`c4/02-container.md`](c4/02-container.md) | фронтенд, API, PostgreSQL |
 | C4 Component | [`c4/03-component-api.md`](c4/03-component-api.md) | компоненты бэкенда |
-| C4 Code (опционально) | [`c4/04-code-classes.md`](c4/04-code-classes.md) | классы домена и репозиториев |
+| C4 Code (опционально) | [`c4/04-code-classes.md`](c4/04-code-classes.md) | классы домена; интерфейсы репозиториев — таблицей |
 | Последовательность: отправка | [`c4/05-sequence-send-message.md`](c4/05-sequence-send-message.md) | посетитель отправляет сообщение |
 | Последовательность: получение | [`c4/06-sequence-receive-message.md`](c4/06-sequence-receive-message.md) | оператор получает сообщения |
 | Последовательность: база знаний | [`c4/07-sequence-knowledge-base.md`](c4/07-sequence-knowledge-base.md) | подсказки из базы знаний |
@@ -20,6 +20,11 @@
 | Логическая схема БД | [`data/logical-schema.md`](data/logical-schema.md) | отношения, ключи, связи |
 | Физическая схема БД | [`data/physical-schema.sql`](data/physical-schema.sql) | DDL для PostgreSQL 18 |
 | ADR | [`adr/README.md`](adr/README.md) | ключевые архитектурные решения |
+
+Диаграммы C4 нарисованы в Mermaid `flowchart` с C4-стилями: так Mermaid
+считает размеры блоков по фактическому тексту и подписи не выходят за рамки.
+Последовательности — `sequenceDiagram`, логическая схема — `erDiagram`,
+классы — `classDiagram`.
 
 ## Система в одном абзаце
 
