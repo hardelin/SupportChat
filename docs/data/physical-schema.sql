@@ -52,7 +52,6 @@ CREATE TYPE analytics_event_type AS ENUM (
     'conversation_created',
     'conversation_taken',
     'message_sent',
-    'article_opened',
     'conversation_closed',
     'rating_submitted'
 );
@@ -280,14 +279,14 @@ CREATE TABLE knowledge_articles (
 -- Журнал событий из раздела 13 PRD. Метрики считаются запросами,
 -- отдельные агрегаты не хранятся. authorType для message_sent и resolution
 -- для conversation_closed не дублируются: они восстанавливаются по
--- message_id и conversation_id.
+-- message_id и conversation_id. Открытие статьи в аналитику не пишется:
+-- deflection rate считается по итогу закрытия knowledge-base.
 CREATE TABLE analytics_events (
     id              bigint               GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     conversation_id uuid                 NOT NULL,
     event_type      analytics_event_type NOT NULL,
     operator_id     uuid,
     message_id      uuid,
-    article_id      uuid,
     score           smallint,
     created_at      timestamptz          NOT NULL DEFAULT now(),
 
@@ -300,9 +299,6 @@ CREATE TABLE analytics_events (
     CONSTRAINT fk_analytics_events_message
         FOREIGN KEY (message_id) REFERENCES messages (id)
         ON DELETE SET NULL,
-    CONSTRAINT fk_analytics_events_article
-        FOREIGN KEY (article_id) REFERENCES knowledge_articles (id)
-        ON DELETE SET NULL,
     -- Оценка пишется только вместе с rating_submitted и обязательна для него.
     CONSTRAINT ck_analytics_events_score
         CHECK ((event_type = 'rating_submitted') = (score IS NOT NULL)),
@@ -311,8 +307,6 @@ CREATE TABLE analytics_events (
     -- Обязательные ссылки для событий, которые без них не имеют смысла.
     CONSTRAINT ck_analytics_events_message_required
         CHECK (event_type <> 'message_sent' OR message_id IS NOT NULL),
-    CONSTRAINT ck_analytics_events_article_required
-        CHECK (event_type <> 'article_opened' OR article_id IS NOT NULL),
     CONSTRAINT ck_analytics_events_operator_required
         CHECK (event_type <> 'conversation_taken' OR operator_id IS NOT NULL)
 );
@@ -322,10 +316,11 @@ CREATE TABLE analytics_events (
 -- ---------------------------------------------------------------------------
 
 -- Ответы на повторные запросы с тем же Idempotency-Key в течение 24 часов.
+-- Сам ключ не хранится: первичный ключ — SHA-256-хеш его значения.
 -- actor_id не имеет FK: для создания диалога посетитель ещё не имеет
 -- conversationId, поэтому значение трактуется как оператор или диалог.
 CREATE TABLE idempotency_records (
-    idempotency_key uuid        PRIMARY KEY,
+    key_hash        bytea       PRIMARY KEY,
     actor_id        uuid,
     request_hash    bytea       NOT NULL,
     response_status smallint    NOT NULL,
@@ -333,6 +328,8 @@ CREATE TABLE idempotency_records (
     created_at      timestamptz NOT NULL DEFAULT now(),
     expires_at      timestamptz NOT NULL,
 
+    CONSTRAINT ck_idempotency_records_key_hash
+        CHECK (octet_length(key_hash) = 32),
     CONSTRAINT ck_idempotency_records_request_hash
         CHECK (octet_length(request_hash) = 32),
     CONSTRAINT ck_idempotency_records_status

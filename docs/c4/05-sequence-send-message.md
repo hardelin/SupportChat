@@ -20,47 +20,50 @@ sequenceDiagram
     Visitor->>Widget: Вводит текст и нажимает «Отправить»
     Widget->>API: POST /v1/conversations/{id}/messages
     Note right of Widget: Authorization: Bearer visitorToken<br/>Idempotency-Key: UUID<br/>Content-Type: application/json
-    API->>Auth: Проверить токен, владельца и лимит
+    API->>Auth: Проверить токен и лимит
     alt Токен отсутствует или неверен
         Auth-->>API: 401
         API-->>Widget: Error 401
     else Лимит 20 сообщений в минуту превышен
         Auth-->>API: 429
         API-->>Widget: Error 429 + Retry-After
-    else Токен не принадлежит этому диалогу
-        Auth-->>API: 403
-        API-->>Widget: Error 403
-    else Доступ разрешён
-        API->>Service: SendMessage(id, text, key)
-        Service->>Idem: Find(key)
-        Idem->>DB: SELECT idempotency_records
+    else Токен валиден и лимит не превышен
+        API->>Service: SendMessage(id, text, tokenHash, key)
+        Service->>Idem: Find(keyHash)
+        Idem->>DB: SELECT idempotency_records<br/>WHERE key_hash = :keyHash
         alt Ключ уже обработан
             DB-->>Idem: response_body
             Idem-->>Service: сохранённый ответ
             Service-->>API: Message
             API-->>Widget: 201 (повтор, без новой записи)
         else Новый запрос
-            Service->>ConvRepo: GetById(id)
-            ConvRepo->>DB: SELECT conversation + visitor_access
+            Service->>ConvRepo: GetByIdWithVisitorAccess(id)
+            ConvRepo->>DB: SELECT conversation, visitor_access
             DB-->>ConvRepo: строка
-            ConvRepo-->>Service: Conversation
-            Service->>Service: Проверить статус waiting/active
-            alt Статус closed
-                Service-->>API: Conflict
-                API-->>Widget: Error 409
-            else Статус допустим
-                Service->>MsgRepo: Add(message)
-                MsgRepo->>DB: BEGIN
-                MsgRepo->>DB: INSERT messages
-                MsgRepo->>DB: UPDATE conversations SET updated_at
-                MsgRepo->>DB: INSERT analytics_events (message_sent)
-                MsgRepo->>DB: COMMIT
-                DB-->>MsgRepo: Message
-                MsgRepo-->>Service: Message
-                Service-->>API: Message
-                API-->>Widget: 201 Created + Location
-                Widget->>Widget: Добавить сообщение в переписку
-                Widget->>Widget: Запросить подсказки из базы знаний
+            ConvRepo-->>Service: Conversation + VisitorAccess
+            Service->>Service: Проверить владельца по хешу токена
+            alt Токен не принадлежит этому диалогу
+                Service-->>API: Forbidden
+                API-->>Widget: Error 403
+            else Владелец подтверждён
+                Service->>Service: Проверить статус waiting/active
+                alt Статус closed
+                    Service-->>API: Conflict
+                    API-->>Widget: Error 409
+                else Статус допустим
+                    Service->>MsgRepo: Add(message)
+                    MsgRepo->>DB: BEGIN
+                    MsgRepo->>DB: INSERT messages
+                    MsgRepo->>DB: UPDATE conversations SET updated_at
+                    MsgRepo->>DB: INSERT analytics_events (message_sent)
+                    MsgRepo->>DB: COMMIT
+                    DB-->>MsgRepo: Message
+                    MsgRepo-->>Service: Message
+                    Service-->>API: Message
+                    API-->>Widget: 201 Created + Location
+                    Widget->>Widget: Добавить сообщение в переписку
+                    Widget->>Widget: Запросить подсказки из базы знаний
+                end
             end
         end
     end
@@ -68,6 +71,10 @@ sequenceDiagram
 
 ## Пояснения
 
+* `Auth` проверяет только подпись и срок токена, а также лимит запросов.
+  Владелец диалога проверяется в `MessageService` после чтения
+  `conversation` и `visitor_accesses`: middleware не имеет доступа к таблице
+  доступа и не может сравнить хеш токена с диалогом.
 * Для оператора в этой же операции добавляются проверки: диалог должен быть
   `active` и назначен этому оператору. Чужой активный диалог — `403`,
   `waiting` — `409`, `closed` — `409`.
@@ -75,5 +82,6 @@ sequenceDiagram
 * Транзакция включает сообщение, обновление `conversations.updated_at` и
   событие `message_sent`; частично сохранённое сообщение невозможно.
 * `Idempotency-Key` необязателен в контракте, но виджет отправляет его всегда.
+  Сервис сохраняет только SHA-256-хеш ключа и ищет запись по `key_hash`.
 * При повторном запросе с тем же ключом возвращается первый ответ; новый
   `message_no` не выделяется.

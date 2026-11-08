@@ -41,7 +41,7 @@ sequenceDiagram
         end
     end
     Operator->>Console: Закрывает диалог
-    Console->>API: PATCH /v1/conversations/{id} (status: closed)
+    Console->>API: PATCH /v1/conversations/{id} (status: closed, resolution: operator)
     API-->>Console: 200 Conversation
     Console->>Console: Остановить polling
 ```

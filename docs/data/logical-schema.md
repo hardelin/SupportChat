@@ -79,13 +79,12 @@ erDiagram
         analytics_event_type event_type
         uuid operator_id FK
         uuid message_id FK
-        uuid article_id FK
         smallint score
         timestamptz created_at
     }
 
     idempotency_records {
-        uuid idempotency_key PK
+        bytea key_hash PK
         uuid actor_id
         bytea request_hash
         smallint response_status
@@ -103,7 +102,6 @@ erDiagram
     conversations ||--o| ratings : "оценён"
     conversations ||--o{ analytics_events : "порождает"
     messages |o--o{ analytics_events : "событие"
-    knowledge_articles |o--o{ analytics_events : "открыта"
 ```
 
 ## Отношения
@@ -117,8 +115,8 @@ erDiagram
 | `messages` | Сообщения диалога | `id` PK; `conversation_id` FK; `author_operator_id` FK, NULL для `visitor`/`system`; `message_no` UK; N:1 |
 | `ratings` | CSAT, одна на диалог | `conversation_id` PK, FK → `conversations.id`; 1:0..1 |
 | `knowledge_articles` | Опубликованные статьи | `id` PK; `slug` UK |
-| `analytics_events` | События из раздела 13 PRD | `id` PK; `conversation_id` FK NOT NULL; `operator_id`, `message_id`, `article_id` — FK NULL; N:1 |
-| `idempotency_records` | Ответы для повторных запросов | `idempotency_key` PK; `actor_id` без FK, см. ниже |
+| `analytics_events` | События из раздела 13 PRD | `id` PK; `conversation_id` FK NOT NULL; `operator_id`, `message_id` — FK NULL; N:1 |
+| `idempotency_records` | Ответы для повторных запросов | `key_hash` PK; `actor_id` без FK, см. ниже |
 
 ## Описание отношений
 
@@ -215,10 +213,9 @@ erDiagram
 | --- | --- | --- | --- |
 | `id` | `bigint` | PK, identity | Суррогатный ключ события |
 | `conversation_id` | `uuid` | FK → `conversations.id`, NOT NULL | Все события привязаны к диалогу |
-| `event_type` | `analytics_event_type` | NOT NULL | Шесть событий из раздела 13 PRD |
+| `event_type` | `analytics_event_type` | NOT NULL | Пять событий из раздела 13 PRD |
 | `operator_id` | `uuid` | FK → `operators.id`, NULL | Для `conversation_taken` |
 | `message_id` | `uuid` | FK → `messages.id`, NULL | Для `message_sent` |
-| `article_id` | `uuid` | FK → `knowledge_articles.id`, NULL | Для `article_opened` |
 | `score` | `smallint` | NULL, 1–5 | Для `rating_submitted` |
 | `created_at` | `timestamptz` | NOT NULL, default `now()` | Время события |
 
@@ -231,7 +228,7 @@ erDiagram
 
 | Атрибут | Тип | Ограничения | Комментарий |
 | --- | --- | --- | --- |
-| `idempotency_key` | `uuid` | PK | Значение заголовка `Idempotency-Key` |
+| `key_hash` | `bytea` | PK, 32 байта | SHA-256-хеш значения заголовка `Idempotency-Key` |
 | `actor_id` | `uuid` | NULL | `operatorId` или `conversationId`; без FK, актор может быть посетителем |
 | `request_hash` | `bytea` | NOT NULL, 32 байта | Хеш метода, пути и тела |
 | `response_status` | `smallint` | NOT NULL, 200–599 | Код первого ответа |
@@ -239,9 +236,10 @@ erDiagram
 | `created_at` | `timestamptz` | NOT NULL, default `now()` | Когда обработан первый запрос |
 | `expires_at` | `timestamptz` | NOT NULL, `> created_at` | Через 24 часа |
 
-Ключ глобально уникален: UUID достаточно велик, а клиент генерирует новый ключ
-на каждую попытку отправки. `actor_id` нужен для аудита и будущего сужения
-области действия.
+Ключ глобально уникален: SHA-256-хеш значения заголовка `Idempotency-Key`
+достаточно велик, а клиент генерирует новый ключ на каждую попытку отправки.
+Сам ключ в открытом виде не хранится. `actor_id` нужен для аудита и будущего
+сужения области действия.
 
 ## Нормализация и осознанные решения
 

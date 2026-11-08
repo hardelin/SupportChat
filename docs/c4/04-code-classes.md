@@ -71,7 +71,7 @@ classDiagram
     }
 
     class IdempotencyRecord {
-        +Guid Key
+        +byte[] KeyHash
         +Guid? ActorId
         +byte[] RequestHash
         +int ResponseStatus
@@ -86,7 +86,6 @@ classDiagram
         +AnalyticsEventType EventType
         +Guid? OperatorId
         +Guid? MessageId
-        +Guid? ArticleId
         +short? Score
         +DateTimeOffset CreatedAt
     }
@@ -117,7 +116,6 @@ classDiagram
         conversation_created
         conversation_taken
         message_sent
-        article_opened
         conversation_closed
         rating_submitted
     }
@@ -131,7 +129,6 @@ classDiagram
     Operator "0..1" --> "*" AnalyticsEvent : действует
     Conversation "1" --> "*" AnalyticsEvent : порождает
     Message "0..1" --> "*" AnalyticsEvent : событие
-    KnowledgeArticle "0..1" --> "*" AnalyticsEvent : открыта
     Conversation --> ConversationStatus
     Conversation --> Resolution
     Message --> MessageAuthorType
@@ -156,6 +153,8 @@ classDiagram
   `after`-пагинации; в API не возвращается.
 * `Rating.CreatedAt` — время последнего сохранения оценки (повторный `PUT`
   обновляет его), что соответствует описанию `Rating.createdAt` в API.
+* `IdempotencyRecord.KeyHash` — SHA-256 значения `Idempotency-Key`; сам ключ
+  в открытом виде не хранится и в модель не попадает.
 * `IdempotencyRecord.ActorId` может быть `null` для создания диалога, когда
   посетитель ещё не имеет `conversationId`; ключ при этом глобально уникален.
 * `ConversationStatus`, `Resolution`, `MessageAuthorType` и `AnalyticsEventType`

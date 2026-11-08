@@ -37,8 +37,8 @@
 
 ### 2.1 Дополнительные фичи
 
-По правилам проекта у продукта одна ключевая идея и одна-две дополнительные фичи.
-Дополнительные фичи не входят в список примеров от преподавателей.
+Продукт дополняют две функции, которые снижают нагрузку на операторов и дают
+обратную связь по качеству поддержки.
 
 | ID | Фича | Зачем нужна | Ценность |
 | --- | --- | --- | --- |
@@ -452,6 +452,8 @@
 | --- | --- | --- | --- | --- |
 | — | Создание диалога | Посетитель | Текст валиден | `waiting` |
 | `waiting` | `PATCH` со `status: active` | Оператор | Диалог не назначен другому оператору | `active` |
+| `active` | `PATCH` со `status: active` | Назначенный оператор | Диалог уже назначен этому оператору | `active` (идемпотентно, `200`) |
+| `active` | `PATCH` со `status: active` | Другой оператор | Диалог назначен другому оператору | Ошибка `409` |
 | `waiting` | `PATCH` со `status: closed` и `resolution` | Посетитель или оператор | — | `closed` |
 | `active` | `PATCH` со `status: closed` и `resolution` | Посетитель или оператор | — | `closed` |
 | `closed` | `PATCH` со `status: closed` | Посетитель или оператор | — | `closed` (идемпотентно) |
@@ -465,6 +467,9 @@
 
 Дополнительные правила:
 
+* повторный `PATCH` со `status: active` назначенным оператором идемпотентен:
+  возвращается `200` и текущее состояние, назначение и `updatedAt` не меняются;
+* попытка другого оператора взять уже активный диалог возвращает `409`;
 * диалог всегда создаётся с первым сообщением, поэтому `lastMessage` присутствует всегда;
 * `closedAt` появляется только при переходе в `closed` и не меняется при повторном закрытии;
 * поле `resolution` присутствует только в статусе `closed` и при повторном закрытии не меняется;
@@ -477,7 +482,7 @@
 | Сущность | Поля | Примечание |
 | --- | --- | --- |
 | Conversation | `id`, `status`, `resolution`, `createdAt`, `updatedAt`, `closedAt`, `operator`, `lastMessage`, `queue`, `rating` | Основная сущность диалога |
-| Message | `id`, `authorType`, `authorName`, `text`, `createdAt` | Сообщение в диалоге |
+| Message | `id`, `messageNo`, `authorType`, `authorName`, `text`, `createdAt` | `messageNo` — внутренний монотонный номер, в JSON не отдаётся |
 | Rating | `score`, `comment`, `createdAt` | Оценка CSAT, одна на диалог |
 | OperatorRef | `id`, `displayName` | Краткие данные оператора |
 | QueueInfo | `position`, `estimatedWaitSeconds` | Только для посетителя в статусе `waiting` |
@@ -493,11 +498,16 @@
 | Operator | `id`, `email`, `passwordHash`, `displayName` | Создаётся вне API |
 | OperatorSession | `sessionId`, `operatorId`, `issuedAt`, `expiresAt`, `revokedAt` | JWT содержит `sessionId` и `operatorId` |
 | VisitorAccess | `conversationId`, `tokenHash`, `createdAt` | Токен хранится в виде хеша |
-| IdempotencyRecord | `key`, `actorId`, `requestHash`, `responseBody`, `createdAt` | Хранится 24 часа |
+| IdempotencyRecord | `keyHash`, `actorId`, `requestHash`, `responseBody`, `createdAt` | `keyHash` — SHA-256 значения заголовка; хранится 24 часа |
 
 ### 9.3 Правила данных
 
 * Идентификаторы — UUID версии 4, строки в JSON.
+* `Message.messageNo` — монотонный `bigint`, назначается сервером при вставке.
+  Он задаёт порядок приёма сообщений и не возвращается в API.
+* Пагинация сообщений по `after`: сервер находит `messageNo` сообщения с указанным
+  `id` и возвращает следующие сообщения с `messageNo` больше найденного,
+  в порядке возрастания `messageNo`. Без `after` возвращается начало диалога.
 * Время — RFC 3339 в UTC, строки в JSON.
 * Текст сообщения — обычный текст, от 1 до 4000 символов после обрезки пробелов.
 * Комментарий к оценке — обычный текст до 500 символов.
@@ -505,7 +515,7 @@
 * `lastMessage.text` — первые 120 символов последнего сообщения посетителя или оператора
   (системные сообщения в preview не учитываются).
 * Необязательные поля, неприменимые к состоянию, отсутствуют в ответе (не равны `null`).
-* Токен посетителя хранится на сервере только в виде хеша.
+* Токен посетителя и `Idempotency-Key` хранятся на сервере только в виде хешей.
 
 ## 10. API
 
@@ -520,8 +530,8 @@
 * Аутентификация — заголовок `Authorization: Bearer <token>`.
 * Пагинация списка диалогов — `cursor` и `limit` (1–100, по умолчанию 20),
   ответ содержит `items` и `nextCursor`.
-* Опрос сообщений — `after` (id последнего известного сообщения) и `limit` (1–100,
-  по умолчанию 50).
+* Опрос сообщений — `after` (id последнего известного сообщения; сервер переводит
+  его в монотонный `messageNo`) и `limit` (1–100, по умолчанию 50).
 * Поиск по базе знаний возвращает один список (не более 10 статей), без пагинации.
 * Ошибки — объект `Error` с кодами `validation-error`, `unauthorized`, `forbidden`,
   `not-found`, `conflict`, `rate-limited`, `internal-error`.
@@ -666,14 +676,14 @@
 | `conversation_created` | Создан диалог | `conversationId`, `createdAt` |
 | `conversation_taken` | Оператор взял диалог | `conversationId`, `operatorId`, `createdAt` |
 | `message_sent` | Сохранено сообщение | `conversationId`, `authorType`, `createdAt` |
-| `article_opened` | Посетитель открыл статью | `conversationId`, `articleId`, `createdAt` |
 | `conversation_closed` | Диалог закрыт | `conversationId`, `resolution`, `createdAt` |
 | `rating_submitted` | Сохранена оценка | `conversationId`, `score`, `createdAt` |
 
 Метрики считаются по этим событиям и не требуют отдельного публичного API.
-Событие `article_opened` фиксирует виджет в собственной аналитике: статья открывается
-по публичной ссылке, отдельного метода API для этого нет. Deflection rate считается
-по итогу `knowledge-base`, поэтому метрика не зависит от этого события.
+Открытие статьи виджет запоминает только локально, чтобы выбрать итог закрытия
+`knowledge-base`; отдельное событие в аналитику не отправляется и в хранилище
+событий не записывается. Deflection rate считается по итогу `knowledge-base`,
+поэтому метрика не зависит от открытия статьи.
 
 ## 14. Риски
 
