@@ -1,0 +1,79 @@
+using ChatApi.Domain;
+
+using Microsoft.AspNetCore.Http.Json;
+
+namespace ChatApi.Presentation;
+
+/// <summary>
+///  Преобразует исключения в единый формат ошибки API.
+/// </summary>
+public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorHandlingMiddleware> logger)
+{
+    public async Task InvokeAsync(HttpContext context)
+    {
+        try
+        {
+            await next(context);
+        }
+        catch (ApiException exception)
+        {
+            await WriteErrorAsync(context, exception.StatusCode, exception.Code, exception.Message, exception.Details, exception.RetryAfterSeconds);
+        }
+        catch (BadHttpRequestException exception)
+        {
+            logger.LogDebug(exception, "Некорректный HTTP-запрос.");
+            await WriteErrorAsync(
+                context,
+                400,
+                "validation-error",
+                "Некорректное тело запроса.",
+                null,
+                null);
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // Клиент отключился: отвечать некому.
+        }
+        catch (Exception exception)
+        {
+            logger.LogError(exception, "Необработанная ошибка запроса {Path}.", context.Request.Path);
+            if (context.Response.HasStarted)
+            {
+                throw;
+            }
+
+            await WriteErrorAsync(
+                context,
+                500,
+                "internal-error",
+                "Внутренняя ошибка сервера.",
+                null,
+                null);
+        }
+    }
+
+    private static async Task WriteErrorAsync(
+        HttpContext context,
+        int statusCode,
+        string code,
+        string message,
+        IReadOnlyCollection<FieldError>? details,
+        int? retryAfterSeconds)
+    {
+        if (context.Response.HasStarted)
+        {
+            return;
+        }
+
+        context.Response.Clear();
+        context.Response.StatusCode = statusCode;
+        context.Response.ContentType = "application/json; charset=utf-8";
+        if (retryAfterSeconds is not null)
+        {
+            context.Response.Headers.RetryAfter = retryAfterSeconds.Value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        ErrorResponse body = new(code, message, details);
+        await context.Response.WriteAsJsonAsync(body);
+    }
+}

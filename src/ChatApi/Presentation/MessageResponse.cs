@@ -1,4 +1,4 @@
-namespace ChatApi;
+namespace ChatApi.Presentation;
 
 public sealed record MessageResponse(
     Guid Id,

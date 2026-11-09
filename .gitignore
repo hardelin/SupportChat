@@ -66,3 +66,7 @@ yarn-error.log*
 .pnpm-debug.log*
 .eslintcache
 .prettiercache
+
+# JWT signing key generated at runtime
+keys/
+
