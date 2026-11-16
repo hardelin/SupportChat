@@ -14,6 +14,20 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         try
         {
             await next(context);
+            if (!context.Response.HasStarted
+                && context.Response.StatusCode == StatusCodes.Status400BadRequest
+                && context.Response.ContentLength is null or 0)
+            {
+                // Минимальные API сами возвращают пустой 400 при ошибке привязки
+                // тела запроса — приводим ответ к единому формату Error.
+                await WriteErrorAsync(
+                    context,
+                    400,
+                    "validation-error",
+                    "Некорректное тело запроса.",
+                    null,
+                    null);
+            }
         }
         catch (ApiException exception)
         {

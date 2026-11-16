@@ -49,7 +49,15 @@ public sealed class TokenService : IDisposable
             _logger.LogInformation("Создан новый ключ подписи JWT: {Path}", fullPath);
         }
 
-        _securityKey = new RsaSecurityKey(_rsa) { KeyId = "support-chat" };
+        _securityKey = new RsaSecurityKey(_rsa)
+        {
+            KeyId = "support-chat",
+
+            // Не кешируем провайдер подписи в статическом кеше: иначе после
+            // освобождения ключа старый провайдер переиспользуется новым
+            // экземпляром приложения (важно для интеграционных тестов).
+            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false },
+        };
         _handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
     }
 

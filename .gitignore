@@ -70,3 +70,7 @@ yarn-error.log*
 # JWT signing key generated at runtime
 keys/
 
+# Данные о покрытии кода тестами
+tests/coverage/
+tests/coverage-report/
+

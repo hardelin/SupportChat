@@ -40,3 +40,10 @@ app.MapChatEndpoints();
 
 await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(CancellationToken.None);
 await app.RunAsync();
+
+/// <summary>
+///  Точка входа приложения, доступная интеграционным тестам через WebApplicationFactory.
+/// </summary>
+public partial class Program
+{
+}

@@ -75,6 +75,29 @@ Docker-упаковка приложений) не выполнялись.
 * повтор запроса с `Idempotency-Key` возвращает прежний ответ, не создавая дублей;
 * ошибки возвращаются в едином формате `Error`, действуют ограничения частоты.
 
+## Что сделано в лабораторной 4
+
+Добавлены автоматические проверки качества: строгие анализаторы, модульные
+и интеграционные тесты бэкенда, измерение покрытия кода тестами. Покрытие
+по метрике line coverage — не менее 70%. Необязательные задания (порог
+покрытия в сборке, `AGENTS.md`, Canon TDD, тесты фронтенда, e2e) не выполнялись.
+
+| Артефакт | Файл | Что внутри |
+| --- | --- | --- |
+| Строгие анализаторы | [`Directory.Build.props`](Directory.Build.props) | `TreatWarningsAsErrors`, NetAnalyzers, Roslynator, StyleCop, xunit.analyzers |
+| Модульные тесты | [`tests/ChatApi.Tests/Unit/`](tests/ChatApi.Tests/Unit/) | Валидация, курсоры, Argon2id, JWT, лимиты частоты, JSON, маппинг DTO |
+| Интеграционные тесты | [`tests/ChatApi.Tests/Integration/`](tests/ChatApi.Tests/Integration/) | `WebApplicationFactory` + Testcontainers (PostgreSQL), сценарии API |
+| Настройки покрытия | [`tests/tests.runsettings`](tests/tests.runsettings) | Coverlet, исключение тестового и сгенерированного кода |
+| Скрипт отчёта | [`scripts/run-tests-with-coverage.ps1`](scripts/run-tests-with-coverage.ps1) | Запуск тестов, объединение данных, HTML-отчёт |
+| Инструменты покрытия | [`.config/dotnet-tools.json`](.config/dotnet-tools.json) | `dotnet-coverage` и `reportgenerator` |
+
+* интеграционные тесты запускают приложение в памяти и работают с настоящим
+  PostgreSQL, который поднимается через Testcontainers;
+* каждый тест получает свежий экземпляр приложения (и свежий `RateLimiter`),
+  а схема БД пересоздаётся перед прогоном;
+* если Docker недоступен, тесты можно направить на существующую базу
+  переменной окружения `TEST_POSTGRES_CONNECTION`.
+
 ## Требования
 
 * .NET 10 SDK: <https://dotnet.microsoft.com/en-us/download/dotnet/10.0>
@@ -220,6 +243,8 @@ npm run dev
 ├── docker-compose.yml       # PostgreSQL 18 для локального запуска
 ├── redocly.yaml             # настройки линтера OpenAPI
 ├── Chat.slnx                # solution для C#
+├── .config/
+│   └── dotnet-tools.json    # инструменты покрытия (dotnet-coverage, reportgenerator)
 ├── docs/                    # архитектурная документация лабораторной 2
 │   ├── README.md            # индекс документации и ключевые решения
 │   ├── c4/                  # C4-диаграммы и sequence-диаграммы
@@ -234,6 +259,11 @@ npm run dev
 │       ├── Presentation/    # DTO, endpoints, middleware ошибок
 │       ├── Serialization/   # настройки JSON и формат дат
 │       └── appsettings.json # строка подключения, JWT, seed
+├── tests/
+│   ├── ChatApi.Tests/       # xUnit: модульные и интеграционные тесты
+│   └── tests.runsettings    # настройки Coverlet для отчёта о покрытии
+├── scripts/
+│   └── run-tests-with-coverage.ps1 # тесты и HTML-отчёт о покрытии
 └── frontend/                # фронтенд: React + TypeScript, сборка Vite
     ├── src/App.tsx          # переключение режимов
     ├── src/api/chat.ts      # типы и вызовы API
@@ -247,12 +277,51 @@ npm run dev
 # Бэкенд: сборка (анализаторы считают предупреждения ошибками)
 dotnet build
 
+# Бэкенд: проверка автоформатирования (dotnet format + .editorconfig)
+dotnet format --verify-no-changes
+
+# Бэкенд: все тесты (модульные и интеграционные)
+dotnet test
+
+# Только модульные тесты — без Docker и PostgreSQL
+dotnet test --filter "FullyQualifiedName~ChatApi.Tests.Unit"
+
 # Фронтенд
 cd frontend/
 npm run lint          # ESLint
 npm run format:check  # Prettier
 npm run build         # проверка типов (tsc) и production-сборка
 ```
+
+Интеграционным тестам нужен PostgreSQL. По умолчанию Testcontainers поднимает
+контейнер `postgres:18-alpine`, поэтому достаточно запущенного Docker. Если
+Docker недоступен, укажите строку подключения к существующей базе:
+
+```powershell
+$env:TEST_POSTGRES_CONNECTION="Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat"
+dotnet test
+```
+
+### HTML-отчёт о покрытии кода тестами
+
+```powershell
+# Из корня репозитория: восстановить инструменты из манифеста
+dotnet tool restore
+
+# Запустить тесты и собрать отчёт
+./scripts/run-tests-with-coverage.ps1
+```
+
+Если политика выполнения PowerShell блокирует запуск скрипта, вызовите его так:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-tests-with-coverage.ps1
+```
+
+Скрипт прогоняет все тесты, объединяет данные Coverlet и генерирует отчёт по
+пути `tests/coverage-report/index.html`. Итоговое покрытие по метрике line
+coverage — не менее 70% (в текущей версии около 92%); тестовый проект и
+сгенерированный код исключены из измерения файлом `tests/tests.runsettings`.
 
 Проверка OpenAPI:
 
