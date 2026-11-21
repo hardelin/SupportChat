@@ -44,9 +44,13 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
                 null,
                 null);
         }
-        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        catch (OperationCanceledException exception) when (context.RequestAborted.IsCancellationRequested)
         {
-            // Клиент отключился: отвечать некому.
+            logger.LogInformation(
+                exception,
+                "Запрос {Method} {Path} отменён клиентом.",
+                context.Request.Method,
+                context.Request.Path);
         }
         catch (Exception exception)
         {

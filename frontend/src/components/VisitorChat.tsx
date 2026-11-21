@@ -36,8 +36,9 @@ function loadSession(): VisitorSession | null {
     if (typeof parsed.conversationId === 'string' && typeof parsed.visitorToken === 'string') {
       return { conversationId: parsed.conversationId, visitorToken: parsed.visitorToken }
     }
-  } catch {
-    // Повреждённое значение в sessionStorage игнорируем.
+  } catch (error) {
+    console.warn('Не удалось прочитать сессию посетителя из sessionStorage.', error)
+    return null
   }
 
   return null

@@ -57,8 +57,9 @@ function loadSession(): OperatorSessionState | null {
         operator: parsed.operator,
       }
     }
-  } catch {
-    // Повреждённое значение в sessionStorage игнорируем.
+  } catch (error) {
+    console.warn('Не удалось прочитать сессию оператора из sessionStorage.', error)
+    return null
   }
 
   return null
@@ -341,8 +342,10 @@ export function OperatorConsole() {
 
     try {
       await logout(session.sessionId, session.token)
-    } catch {
-      // Сессию всё равно очищаем локально.
+    } catch (caught) {
+      setLoginError(
+        `Не удалось закрыть сессию на сервере: ${errorMessage(caught)}. Локальные данные очищены.`,
+      )
     }
 
     clearSession()
