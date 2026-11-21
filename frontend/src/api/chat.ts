@@ -96,6 +96,13 @@ export interface ApiErrorBody {
   details?: FieldError[]
 }
 
+function fallbackErrorBody(status: number): ApiErrorBody {
+  return {
+    code: 'internal-error',
+    message: `Запрос завершился с кодом ${status}.`,
+  }
+}
+
 /** Ошибка API в едином формате из API.yaml. */
 export class ApiError extends Error {
   readonly status: number
@@ -141,17 +148,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   })
 
   if (!response.ok) {
-    let body: ApiErrorBody = {
-      code: 'internal-error',
-      message: `Запрос завершился с кодом ${response.status}.`,
-    }
+    let body: ApiErrorBody
     try {
       const parsed = (await response.json()) as ApiErrorBody
-      if (parsed && typeof parsed.message === 'string') {
-        body = parsed
-      }
+      body =
+        parsed && typeof parsed.message === 'string' ? parsed : fallbackErrorBody(response.status)
     } catch {
-      // Тело ошибки может быть пустым.
+      body = fallbackErrorBody(response.status)
     }
 
     const retryAfter = Number(response.headers.get('Retry-After'))
