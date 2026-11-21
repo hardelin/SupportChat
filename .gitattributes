@@ -1,6 +1,17 @@
-# Нормализация переводов строк: исходники C# и проектные файлы — LF.
+# Нормализация переводов строк: исходники и проектные файлы — LF.
 *.cs text eol=lf
 *.csproj text eol=lf
 *.props text eol=lf
 *.slnx text eol=lf
 *.runsettings text eol=lf
+
+# Фронтенд и документация: Prettier проверяет форматирование с LF.
+*.ts text eol=lf
+*.tsx text eol=lf
+*.js text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
