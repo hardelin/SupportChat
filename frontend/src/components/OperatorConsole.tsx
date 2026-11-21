@@ -344,7 +344,7 @@ export function OperatorConsole() {
       await logout(session.sessionId, session.token)
     } catch (caught) {
       setLoginError(
-        `Не удалось закрыть сессию на сервере: ${errorMessage(caught)}. Локальные данные очищены.`,
+        `Не удалось закрыть сессию на сервере. ${errorMessage(caught)} Локальные данные очищены.`,
       )
     }
 
