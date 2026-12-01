@@ -1,12 +1,10 @@
 using System.IdentityModel.Tokens.Jwt;
-using System.Reflection;
 using System.Security.Claims;
 
 using ChatApi.Application;
 
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.IdentityModel.Tokens;
 
 using Xunit;
 
@@ -61,20 +59,17 @@ public sealed class TokenServiceTests
     public void ValidateToken_RejectsExpiredToken()
     {
         using TempDirectory directory = new();
-        using TokenService service = CreateService(Path.Combine(directory.Path, "key.pem"));
-        RsaSecurityKey key = (RsaSecurityKey)typeof(TokenService)
-            .GetField("_securityKey", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .GetValue(service)!;
-        DateTime utcNow = DateTime.UtcNow;
-        JwtSecurityToken token = new(
-            issuer: Issuer,
-            audience: Audience,
-            claims: Array.Empty<Claim>(),
-            notBefore: utcNow.AddMinutes(-10),
-            expires: utcNow.AddMinutes(-5),
-            signingCredentials: new SigningCredentials(key, SecurityAlgorithms.RsaSha256));
+        FakeTimeProvider timeProvider = new(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
+        using TokenService service = CreateService(Path.Combine(directory.Path, "key.pem"), timeProvider);
+        string token = service.CreateToken(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "Оператор",
+            timeProvider.GetUtcNow().AddMinutes(5));
 
-        Assert.Null(service.ValidateToken(new JwtSecurityTokenHandler().WriteToken(token)));
+        timeProvider.Advance(TimeSpan.FromMinutes(10));
+
+        Assert.Null(service.ValidateToken(token));
     }
 
     [Fact]
@@ -130,7 +125,7 @@ public sealed class TokenServiceTests
         service.Dispose();
     }
 
-    private static TokenService CreateService(string keyPath)
+    private static TokenService CreateService(string keyPath, TimeProvider? timeProvider = null)
     {
         IConfiguration configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
@@ -140,6 +135,19 @@ public sealed class TokenServiceTests
                 ["Jwt:KeyPath"] = keyPath,
             })
             .Build();
-        return new TokenService(configuration, new FakeWebHostEnvironment(), NullLogger<TokenService>.Instance);
+        return new TokenService(
+            configuration,
+            new FakeWebHostEnvironment(),
+            NullLogger<TokenService>.Instance,
+            timeProvider ?? TimeProvider.System);
+    }
+
+    private sealed class FakeTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow += delta;
     }
 }

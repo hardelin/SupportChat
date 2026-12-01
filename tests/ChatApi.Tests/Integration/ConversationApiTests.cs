@@ -7,6 +7,15 @@ namespace ChatApi.Tests.Integration;
 [Collection(PostgresCollection.Name)]
 public sealed class ConversationApiTests : ApiTestBase
 {
+    public static TheoryData<string, string?, string> InvalidConversations => new()
+    {
+        { string.Empty, null, "text" },
+        { "   ", null, "text" },
+        { "Вопрос", "not-a-url", "sourceUrl" },
+        { "Вопрос", "ftp://example.com/file", "sourceUrl" },
+        { new string('а', 4001), null, "text" },
+    };
+
     [Fact]
     public async Task CreateConversation_ReturnsWaitingConversationWithVisitorTokenAndQueue()
     {
@@ -29,10 +38,7 @@ public sealed class ConversationApiTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData("", null, "text")]
-    [InlineData("   ", null, "text")]
-    [InlineData("Вопрос", "not-a-url", "sourceUrl")]
-    [InlineData("Вопрос", "ftp://example.com/file", "sourceUrl")]
+    [MemberData(nameof(InvalidConversations))]
     public async Task CreateConversation_InvalidInput_ReturnsValidationError(
         string text,
         string? sourceUrl,
@@ -45,16 +51,6 @@ public sealed class ConversationApiTests : ApiTestBase
         Assert.Equal("validation-error", error.Code);
         FieldErrorDto fieldError = Assert.Single(error.Details!);
         Assert.Equal(expectedField, fieldError.Field);
-    }
-
-    [Fact]
-    public async Task CreateConversation_TooLongText_ReturnsValidationError()
-    {
-        using HttpResponseMessage response = await CreateConversationRawAsync(new string('а', 4001));
-
-        AssertStatus(response, HttpStatusCode.BadRequest);
-        ErrorDto error = await ReadErrorAsync(response);
-        Assert.Equal("text", Assert.Single(error.Details!).Field);
     }
 
     [Fact]

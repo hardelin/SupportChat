@@ -1,5 +1,7 @@
 using ChatApi.Data;
 
+using Microsoft.Extensions.Configuration;
+
 using Npgsql;
 
 namespace ChatApi.Application;
@@ -14,19 +16,20 @@ public sealed class MaintenanceService(
     OperatorRepository operators,
     IdempotencyRepository idempotency,
     RateLimiter rateLimiter,
+    IConfiguration configuration,
     ILogger<MaintenanceService> logger) : BackgroundService
 {
     private static readonly TimeSpan ConversationRetention = TimeSpan.FromDays(90);
     private static readonly TimeSpan SessionRetention = TimeSpan.FromHours(24);
-    private static readonly TimeSpan Interval = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
-        {
-            await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
-        }
-        catch (OperationCanceledException)
+        TimeSpan initialDelay = TimeSpan.FromSeconds(
+            Math.Max(0, configuration.GetValue("Maintenance:InitialDelaySeconds", 30)));
+        TimeSpan interval = TimeSpan.FromSeconds(
+            Math.Max(1, configuration.GetValue("Maintenance:IntervalSeconds", 3600)));
+
+        if (!await DelayAsync(initialDelay, stoppingToken))
         {
             return;
         }
@@ -42,14 +45,23 @@ public sealed class MaintenanceService(
                 logger.LogError(exception, "Ошибка регламентной задачи.");
             }
 
-            try
-            {
-                await Task.Delay(Interval, stoppingToken);
-            }
-            catch (OperationCanceledException)
+            if (!await DelayAsync(interval, stoppingToken))
             {
                 return;
             }
+        }
+    }
+
+    private static async Task<bool> DelayAsync(TimeSpan delay, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(delay, cancellationToken);
+            return true;
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
         }
     }
 

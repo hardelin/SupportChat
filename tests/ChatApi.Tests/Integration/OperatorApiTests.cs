@@ -265,43 +265,6 @@ public sealed class OperatorApiTests : ApiTestBase
         }
     }
 
-    [Fact]
-    public async Task InactiveConversation_IsClosedByMaintenanceScenario()
-    {
-        ConversationCreatedDto created = await CreateConversationAsync("Давно забытый вопрос");
-        await MakeConversationInactiveAsync(created.Conversation.Id);
-
-        ChatService chatService = Factory.Resolve<ChatService>();
-        int closed = await chatService.CloseInactiveAsync(CancellationToken.None);
-
-        Assert.True(closed >= 1);
-        using (HttpResponseMessage response = await GetAsync(
-            $"/v1/conversations/{created.Conversation.Id:D}",
-            created.VisitorToken))
-        {
-            AssertStatus(response, HttpStatusCode.OK);
-            ConversationDto conversation = await ReadAsync<ConversationDto>(response);
-            Assert.Equal("closed", conversation.Status);
-            Assert.Equal("unresolved", conversation.Resolution);
-            Assert.NotNull(conversation.ClosedAt);
-        }
-
-        using (HttpResponseMessage response = await GetAsync(
-            $"/v1/conversations/{created.Conversation.Id:D}/messages",
-            created.VisitorToken))
-        {
-            AssertStatus(response, HttpStatusCode.OK);
-            MessageListDto messages = await ReadAsync<MessageListDto>(response);
-            Assert.Contains(
-                messages.Items,
-                message => message.AuthorType == "system"
-                    && message.Text.Contains("неактивности", StringComparison.Ordinal));
-        }
-
-        int secondRun = await chatService.CloseInactiveAsync(CancellationToken.None);
-        Assert.Equal(0, secondRun);
-    }
-
     private static async Task<string> CreateSecondOperatorAsync()
     {
         string email = $"operator-{Guid.NewGuid():N}@example.com";
@@ -318,24 +281,5 @@ public sealed class OperatorApiTests : ApiTestBase
         command.Parameters.AddWithValue("display_name", "Второй Оператор");
         _ = await command.ExecuteNonQueryAsync(CancellationToken.None);
         return email;
-    }
-
-    private static async Task MakeConversationInactiveAsync(Guid conversationId)
-    {
-        // Триггер trg_conversations_touch возвращает updated_at в now() при любом
-        // UPDATE, поэтому на время теста его нужно отключить.
-        const string sql = """
-            ALTER TABLE support_chat.conversations DISABLE TRIGGER trg_conversations_touch;
-            UPDATE support_chat.conversations
-            SET created_at = now() - interval '9 days',
-                updated_at = now() - interval '8 days'
-            WHERE id = @id;
-            ALTER TABLE support_chat.conversations ENABLE TRIGGER trg_conversations_touch;
-            """;
-        await using NpgsqlConnection connection = new(TestSettings.ConnectionString);
-        await connection.OpenAsync(CancellationToken.None);
-        await using NpgsqlCommand command = new(sql, connection);
-        command.Parameters.AddWithValue("id", conversationId);
-        _ = await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 }

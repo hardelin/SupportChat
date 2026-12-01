@@ -471,7 +471,7 @@ export function OperatorConsole() {
   if (!session) {
     return (
       <section className="login-screen">
-        <form className="login-card" onSubmit={handleLogin}>
+        <form className="login-card" onSubmit={(event) => void handleLogin(event)}>
           <h1>Консоль оператора</h1>
           <p className="chat-hint">Войдите, чтобы отвечать на обращения посетителей.</p>
 
@@ -706,7 +706,7 @@ export function OperatorConsole() {
             </div>
 
             {canReply ? (
-              <form className="composer" onSubmit={handleSend}>
+              <form className="composer" onSubmit={(event) => void handleSend(event)}>
                 <textarea
                   value={text}
                   rows={2}

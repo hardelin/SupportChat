@@ -498,7 +498,7 @@ export function VisitorChat() {
               {conversation.rating.comment && <p>{conversation.rating.comment}</p>}
             </div>
           ) : (
-            <form className="rating-form" onSubmit={submitRating}>
+            <form className="rating-form" onSubmit={(event) => void submitRating(event)}>
               <strong>Оцените поддержку</strong>
               <div className="stars" role="group" aria-label="Оценка от 1 до 5">
                 {[1, 2, 3, 4, 5].map((star) => (
@@ -531,7 +531,7 @@ export function VisitorChat() {
             </form>
           )
         ) : showClose ? (
-          <form className="close-panel" onSubmit={submitClose}>
+          <form className="close-panel" onSubmit={(event) => void submitClose(event)}>
             <strong>Вопрос решён?</strong>
             <div className="resolution-list">
               <button
@@ -574,7 +574,7 @@ export function VisitorChat() {
           </form>
         ) : (
           <>
-            <form className="composer" onSubmit={handleSend}>
+            <form className="composer" onSubmit={(event) => void handleSend(event)}>
               <textarea
                 value={text}
                 rows={2}

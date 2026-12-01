@@ -165,8 +165,11 @@ public sealed class ChatService(
         CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
-        Conversation conversation = await conversations.GetByIdAsync(connection, conversationId, cancellationToken)
-            ?? throw ApiException.NotFound("Диалог не найден.");
+        if (await conversations.GetByIdAsync(connection, conversationId, cancellationToken) is null)
+        {
+            throw ApiException.NotFound("Диалог не найден.");
+        }
+
         EnsureAccess(actor, conversationId);
 
         long? afterMessageNo = null;
@@ -179,7 +182,6 @@ public sealed class ChatService(
             }
         }
 
-        _ = conversation;
         return await messages.ListAsync(connection, conversationId, afterMessageNo, limit, cancellationToken);
     }
 

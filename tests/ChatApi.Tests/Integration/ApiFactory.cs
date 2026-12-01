@@ -1,42 +1,43 @@
-using ChatApi.Application;
-
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace ChatApi.Tests.Integration;
 
 public sealed class ApiFactory : WebApplicationFactory<Program>
 {
-    public T Resolve<T>()
-        where T : notnull =>
-        Services.GetRequiredService<T>();
+    private readonly IReadOnlyDictionary<string, string?> _settings;
+
+    public ApiFactory(IReadOnlyDictionary<string, string?>? overrides = null)
+    {
+        Dictionary<string, string?> settings = new()
+        {
+            ["ConnectionStrings:SupportChat"] = TestSettings.ConnectionString,
+            ["Jwt:KeyPath"] = TestSettings.JwtKeyPath,
+            ["Database:StartupAttempts"] = "1",
+            ["Logging:LogLevel:Default"] = "Warning",
+
+            // Фоновая регламентная задача по умолчанию не должна вмешиваться в тесты.
+            ["Maintenance:InitialDelaySeconds"] = "3600",
+            ["Maintenance:IntervalSeconds"] = "3600",
+        };
+
+        if (overrides is not null)
+        {
+            foreach (KeyValuePair<string, string?> item in overrides)
+            {
+                settings[item.Key] = item.Value;
+            }
+        }
+
+        _settings = settings;
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.ConfigureAppConfiguration(
-            (_, configuration) => configuration.AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["ConnectionStrings:SupportChat"] = TestSettings.ConnectionString,
-                ["Jwt:KeyPath"] = TestSettings.JwtKeyPath,
-                ["Database:StartupAttempts"] = "1",
-                ["Logging:LogLevel:Default"] = "Warning",
-            }));
+        builder.ConfigureAppConfiguration((_, configuration) => configuration.AddInMemoryCollection(_settings));
         builder.ConfigureLogging(logging => logging.ClearProviders());
-        builder.ConfigureTestServices(services =>
-        {
-            ServiceDescriptor? maintenance = services.SingleOrDefault(
-                descriptor => descriptor.ServiceType == typeof(IHostedService)
-                    && descriptor.ImplementationType == typeof(MaintenanceService));
-            if (maintenance is not null)
-            {
-                _ = services.Remove(maintenance);
-            }
-        });
     }
 }

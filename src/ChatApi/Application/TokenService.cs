@@ -19,11 +19,17 @@ public sealed class TokenService : IDisposable
     private readonly string _audience;
     private readonly JwtSecurityTokenHandler _handler;
     private readonly ILogger<TokenService> _logger;
+    private readonly TimeProvider _timeProvider;
     private bool _disposed;
 
-    public TokenService(IConfiguration configuration, IWebHostEnvironment environment, ILogger<TokenService> logger)
+    public TokenService(
+        IConfiguration configuration,
+        IWebHostEnvironment environment,
+        ILogger<TokenService> logger,
+        TimeProvider timeProvider)
     {
         _logger = logger;
+        _timeProvider = timeProvider;
         _issuer = configuration["Jwt:Issuer"] ?? DefaultIssuer;
         _audience = configuration["Jwt:Audience"] ?? DefaultAudience;
         string keyPath = configuration["Jwt:KeyPath"] ?? "keys/jwt-signing-key.pem";
@@ -71,7 +77,7 @@ public sealed class TokenService : IDisposable
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
         ];
         SigningCredentials credentials = new(_securityKey, SecurityAlgorithms.RsaSha256);
-        DateTimeOffset issuedAt = DateTimeOffset.UtcNow;
+        DateTimeOffset issuedAt = _timeProvider.GetUtcNow();
         JwtSecurityToken token = new(
             issuer: _issuer,
             audience: _audience,
@@ -84,6 +90,7 @@ public sealed class TokenService : IDisposable
 
     public ClaimsPrincipal? ValidateToken(string token)
     {
+        TimeSpan clockSkew = TimeSpan.FromSeconds(30);
         TokenValidationParameters parameters = new()
         {
             ValidateIssuer = true,
@@ -93,7 +100,8 @@ public sealed class TokenService : IDisposable
             ValidateIssuerSigningKey = true,
             IssuerSigningKey = _securityKey,
             ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(30),
+            ClockSkew = clockSkew,
+            LifetimeValidator = (notBefore, expires, _, _) => IsLifetimeValid(notBefore, expires, clockSkew),
             ValidAlgorithms = new[] { SecurityAlgorithms.RsaSha256 },
         };
 
@@ -116,5 +124,12 @@ public sealed class TokenService : IDisposable
 
         _disposed = true;
         _rsa.Dispose();
+    }
+
+    private bool IsLifetimeValid(DateTime? notBefore, DateTime? expires, TimeSpan clockSkew)
+    {
+        DateTime utcNow = _timeProvider.GetUtcNow().UtcDateTime;
+        return (notBefore is null || utcNow + clockSkew >= notBefore.Value)
+            && (expires is null || utcNow - clockSkew < expires.Value);
     }
 }

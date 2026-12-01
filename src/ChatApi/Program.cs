@@ -23,6 +23,7 @@ builder.Services.AddSingleton<IdempotencyRepository>();
 builder.Services.AddSingleton<AnalyticsRepository>();
 
 builder.Services.AddSingleton<PasswordHasher>();
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<RateLimiter>();
 builder.Services.AddSingleton<RequestAuthenticator>();

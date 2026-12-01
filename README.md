@@ -320,7 +320,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-tests-with-cov
 
 Скрипт прогоняет все тесты, объединяет данные Coverlet и генерирует отчёт по
 пути `tests/coverage-report/index.html`. Итоговое покрытие по метрике line
-coverage — не менее 70% (в текущей версии около 92%); тестовый проект и
+coverage — не менее 70% (в текущей версии около 94%); тестовый проект и
 сгенерированный код исключены из измерения файлом `tests/tests.runsettings`.
 
 Проверка OpenAPI:

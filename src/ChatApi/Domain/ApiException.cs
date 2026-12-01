@@ -1,27 +1,16 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace ChatApi.Domain;
 
 /// <summary>
 ///  Ошибка сценария, которую Presentation преобразует в ответ <c>Error</c>.
 /// </summary>
+[SuppressMessage(
+    "Roslynator",
+    "RCS1194:Implement exception constructors",
+    Justification = "Исключение создаётся только статическими фабриками, стандартные конструкторы продукту не нужны.")]
 public sealed class ApiException : Exception
 {
-    public ApiException()
-        : this(500, "internal-error", "Внутренняя ошибка сервера.")
-    {
-    }
-
-    public ApiException(string message)
-        : this(500, "internal-error", message)
-    {
-    }
-
-    public ApiException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-        StatusCode = 500;
-        Code = "internal-error";
-    }
-
     private ApiException(
         int statusCode,
         string code,
@@ -46,9 +35,6 @@ public sealed class ApiException : Exception
 
     public static ApiException Validation(string field, string issue) =>
         new(400, "validation-error", "Запрос не прошёл валидацию.", new[] { new FieldError(field, issue) });
-
-    public static ApiException Validation(IReadOnlyCollection<FieldError> details) =>
-        new(400, "validation-error", "Запрос не прошёл валидацию.", details);
 
     public static ApiException Unauthorized(string message = "Требуется действующий токен.") =>
         new(401, "unauthorized", message);

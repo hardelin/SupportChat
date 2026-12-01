@@ -7,6 +7,15 @@ namespace ChatApi.Tests.Integration;
 [Collection(PostgresCollection.Name)]
 public sealed class KnowledgeBaseApiTests : ApiTestBase
 {
+    public static TheoryData<string, string> InvalidArticleQueries => new()
+    {
+        { string.Empty, "query" },
+        { "?query=a", "query" },
+        { "?query=abc&limit=0", "limit" },
+        { "?query=abc&limit=11", "limit" },
+        { "?query=" + new string('a', 501), "query" },
+    };
+
     [Fact]
     public async Task SearchArticles_ReturnsPublishedSeededArticles()
     {
@@ -48,10 +57,7 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     }
 
     [Theory]
-    [InlineData("", "query")]
-    [InlineData("?query=a", "query")]
-    [InlineData("?query=abc&limit=0", "limit")]
-    [InlineData("?query=abc&limit=11", "limit")]
+    [MemberData(nameof(InvalidArticleQueries))]
     public async Task SearchArticles_InvalidQuery_ReturnsValidationError(
         string queryString,
         string expectedField)
@@ -62,16 +68,6 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
         ErrorDto error = await ReadErrorAsync(response);
         Assert.Equal("validation-error", error.Code);
         Assert.Equal(expectedField, Assert.Single(error.Details!).Field);
-    }
-
-    [Fact]
-    public async Task SearchArticles_TooLongQuery_ReturnsValidationError()
-    {
-        using HttpResponseMessage response = await GetAsync(
-            "/v1/knowledge-base/articles?query=" + new string('a', 501));
-
-        AssertStatus(response, HttpStatusCode.BadRequest);
-        Assert.Equal("query", Assert.Single((await ReadErrorAsync(response)).Details!).Field);
     }
 
     [Fact]

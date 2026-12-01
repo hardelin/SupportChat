@@ -7,38 +7,6 @@ namespace ChatApi.Tests.Unit;
 public sealed class ApiExceptionTests
 {
     [Fact]
-    public void DefaultConstructor_CreatesInternalError()
-    {
-        ApiException exception = new();
-
-        Assert.Equal(500, exception.StatusCode);
-        Assert.Equal("internal-error", exception.Code);
-        Assert.Null(exception.Details);
-        Assert.Null(exception.RetryAfterSeconds);
-    }
-
-    [Fact]
-    public void MessageConstructor_CreatesInternalErrorWithMessage()
-    {
-        ApiException exception = new("Сбой");
-
-        Assert.Equal(500, exception.StatusCode);
-        Assert.Equal("internal-error", exception.Code);
-        Assert.Equal("Сбой", exception.Message);
-    }
-
-    [Fact]
-    public void InnerExceptionConstructor_PreservesInnerException()
-    {
-        InvalidOperationException inner = new("Причина");
-        ApiException exception = new("Сбой", inner);
-
-        Assert.Equal(500, exception.StatusCode);
-        Assert.Equal("internal-error", exception.Code);
-        Assert.Same(inner, exception.InnerException);
-    }
-
-    [Fact]
     public void Validation_WithSingleField_ReturnsDetails()
     {
         ApiException exception = ApiException.Validation("text", "Обязательное поле.");
@@ -47,20 +15,6 @@ public sealed class ApiExceptionTests
         Assert.Equal("validation-error", exception.Code);
         FieldError error = Assert.Single(exception.Details!);
         Assert.Equal("text", error.Field);
-    }
-
-    [Fact]
-    public void Validation_WithManyFields_ReturnsAllDetails()
-    {
-        FieldError[] details =
-        [
-            new("text", "Обязательное поле."),
-            new("score", "Неверная оценка."),
-        ];
-
-        ApiException exception = ApiException.Validation(details);
-
-        Assert.Equal(2, exception.Details!.Count);
     }
 
     [Theory]

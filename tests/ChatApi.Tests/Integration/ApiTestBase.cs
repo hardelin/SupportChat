@@ -12,9 +12,9 @@ public abstract class ApiTestBase : IDisposable
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    protected ApiTestBase()
+    protected ApiTestBase(IReadOnlyDictionary<string, string?>? factorySettings = null)
     {
-        Factory = new ApiFactory();
+        Factory = new ApiFactory(factorySettings);
         Client = Factory.CreateClient();
     }
 
