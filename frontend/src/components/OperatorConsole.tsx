@@ -16,6 +16,7 @@ import {
   type OperatorRef,
   type Resolution,
 } from '../api/chat'
+import { createRealtimeConnection } from '../api/realtime'
 
 interface OperatorSessionState {
   sessionId: string
@@ -171,11 +172,21 @@ export function OperatorConsole() {
   const [showClose, setShowClose] = useState(false)
 
   const messagesRef = useRef<HTMLDivElement>(null)
+  const selectedIdRef = useRef<string | null>(null)
+  const listRefreshRef = useRef<() => void>(() => {})
+  const detailRefreshRef = useRef<() => void>(() => {})
+  const subscribeConversationRef = useRef<(_conversationId: string) => void>(() => {})
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages])
 
+  useEffect(() => {
+    selectedIdRef.current = selectedId
+  }, [selectedId])
+
+  // Начальная загрузка списка и его обновление по событиям без периодического
+  // опроса. При смене фильтров список перечитывается с первой страницы.
   useEffect(() => {
     if (!session) {
       return
@@ -183,15 +194,17 @@ export function OperatorConsole() {
 
     const activeSession = session
     let cancelled = false
-    let busy = false
-    let firstTick = true
+    let firstLoad = true
+    let inFlight = false
+    let pending = false
 
-    async function tick() {
-      if (busy) {
+    async function loadList() {
+      if (inFlight) {
+        pending = true
         return
       }
 
-      busy = true
+      inFlight = true
       try {
         const page = await listConversations(activeSession.token, {
           status: statusFilter === 'all' ? undefined : statusFilter,
@@ -203,11 +216,11 @@ export function OperatorConsole() {
         }
 
         setConversations((current) =>
-          firstTick ? page.items : mergeConversations(page.items, current),
+          firstLoad ? page.items : mergeConversations(page.items, current),
         )
         setNextCursor(page.nextCursor ?? null)
         setListError(null)
-        firstTick = false
+        firstLoad = false
       } catch (caught) {
         if (cancelled) {
           return
@@ -221,36 +234,48 @@ export function OperatorConsole() {
           setListError(errorMessage(caught))
         }
       } finally {
-        busy = false
+        inFlight = false
+        if (pending && !cancelled) {
+          pending = false
+          void loadList()
+        }
       }
     }
 
-    void tick()
-    const timer = window.setInterval(() => void tick(), 5000)
+    listRefreshRef.current = () => {
+      void loadList()
+    }
+    void loadList()
+
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      listRefreshRef.current = () => {}
     }
   }, [session, statusFilter, assignedToMe])
 
+  // Загрузка выбранного диалога и подписка на его сообщения. Обновления
+  // приходят событиями: messageCreated дополняет переписку, conversationChanged
+  // перечитывает карточку диалога.
   useEffect(() => {
     if (!session || !selectedId) {
       return
     }
 
-    const conversationId = selectedId
     const activeSession = session
+    const conversationId = selectedId
     let cancelled = false
-    let busy = false
     let initialized = false
     let after: string | undefined
+    let inFlight = false
+    let pending = false
 
-    async function tick() {
-      if (busy) {
+    async function loadDetail() {
+      if (inFlight) {
+        pending = true
         return
       }
 
-      busy = true
+      inFlight = true
       try {
         const details = await getConversation(conversationId, activeSession.token)
         if (cancelled) {
@@ -272,9 +297,11 @@ export function OperatorConsole() {
         initialized = true
         if (page.items.length > 0) {
           after = page.items[page.items.length - 1].id
-          setMessages((current) => mergeMessages(current, page.items))
         }
 
+        setMessages((current) =>
+          current.length === 0 ? page.items : mergeMessages(current, page.items),
+        )
         setDetailError(null)
       } catch (caught) {
         if (cancelled) {
@@ -294,17 +321,106 @@ export function OperatorConsole() {
           setDetailError(errorMessage(caught))
         }
       } finally {
-        busy = false
+        inFlight = false
+        if (pending && !cancelled) {
+          pending = false
+          void loadDetail()
+        }
       }
     }
 
-    void tick()
-    const timer = window.setInterval(() => void tick(), 3000)
+    detailRefreshRef.current = () => {
+      void loadDetail()
+    }
+    void loadDetail()
+    subscribeConversationRef.current(conversationId)
+
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      detailRefreshRef.current = () => {}
     }
   }, [session, selectedId])
+
+  // Одно соединение SignalR на сессию оператора. Сообщения в выбранном диалоге
+  // добавляются сразу, а список перечитывается с небольшой задержкой, чтобы
+  // пачка событий не порождала лишние запросы.
+  useEffect(() => {
+    if (!session) {
+      return
+    }
+
+    const activeSession = session
+    let cancelled = false
+    let listTimer: number | undefined
+
+    function scheduleListRefresh() {
+      if (listTimer !== undefined) {
+        window.clearTimeout(listTimer)
+      }
+
+      listTimer = window.setTimeout(() => {
+        listTimer = undefined
+        listRefreshRef.current()
+      }, 300)
+    }
+
+    const realtime = createRealtimeConnection(activeSession.token, {
+      onMessageCreated: (event) => {
+        if (cancelled || event.conversationId !== selectedIdRef.current) {
+          return
+        }
+
+        setMessages((current) => mergeMessages(current, [event.message]))
+      },
+      onConversationChanged: (conversationId) => {
+        if (cancelled) {
+          return
+        }
+
+        if (conversationId === selectedIdRef.current) {
+          detailRefreshRef.current()
+        }
+
+        scheduleListRefresh()
+      },
+    })
+
+    subscribeConversationRef.current = (conversationId: string) => {
+      void realtime.subscribeConversation(conversationId)
+    }
+
+    async function start() {
+      try {
+        await realtime.start()
+        if (cancelled) {
+          return
+        }
+
+        realtime.connection.onreconnected(() => {
+          listRefreshRef.current()
+          if (selectedIdRef.current) {
+            detailRefreshRef.current()
+          }
+        })
+      } catch (caught) {
+        if (!cancelled) {
+          setListError(errorMessage(caught))
+        }
+      }
+    }
+
+    void start()
+
+    return () => {
+      cancelled = true
+      if (listTimer !== undefined) {
+        window.clearTimeout(listTimer)
+      }
+
+      subscribeConversationRef.current = () => {}
+      void realtime.stop()
+    }
+  }, [session])
 
   async function handleLogin(event: FormEvent) {
     event.preventDefault()

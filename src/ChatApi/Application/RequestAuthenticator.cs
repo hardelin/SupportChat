@@ -38,9 +38,19 @@ public sealed class RequestAuthenticator(
             throw ApiException.Unauthorized();
         }
 
+        return await AuthenticateTokenAsync(token, cancellationToken) ?? throw ApiException.Unauthorized();
+    }
+
+    public Task<Actor?> AuthenticateTokenAsync(string? token, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return Task.FromResult<Actor?>(null);
+        }
+
         return token.Count(character => character == '.') == 2
-            ? await AuthenticateOperatorAsync(token, cancellationToken)
-            : await AuthenticateVisitorAsync(token, cancellationToken);
+            ? AuthenticateOperatorActorAsync(token, cancellationToken)
+            : AuthenticateVisitorActorAsync(token, cancellationToken);
     }
 
     public async Task<Actor> RequireActorAsync(HttpContext context, CancellationToken cancellationToken) =>
@@ -68,7 +78,7 @@ public sealed class RequestAuthenticator(
         return actor;
     }
 
-    private async Task<Actor> AuthenticateOperatorAsync(string token, CancellationToken cancellationToken)
+    private async Task<Actor?> AuthenticateOperatorActorAsync(string token, CancellationToken cancellationToken)
     {
         ClaimsPrincipal? principal = tokenService.ValidateToken(token);
         if (principal is null)
@@ -96,7 +106,7 @@ public sealed class RequestAuthenticator(
         return Actor.ForOperator(operatorId, session.DisplayName, sessionId);
     }
 
-    private async Task<Actor> AuthenticateVisitorAsync(string token, CancellationToken cancellationToken)
+    private async Task<Actor?> AuthenticateVisitorActorAsync(string token, CancellationToken cancellationToken)
     {
         byte[] tokenHash = SHA256.HashData(Encoding.UTF8.GetBytes(token));
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);

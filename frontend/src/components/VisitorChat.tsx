@@ -17,6 +17,7 @@ import {
   type Message,
   type Resolution,
 } from '../api/chat'
+import { createRealtimeConnection } from '../api/realtime'
 
 interface VisitorSession {
   conversationId: string
@@ -118,16 +119,9 @@ export function VisitorChat() {
   const [ratingError, setRatingError] = useState<string | null>(null)
   const [expired, setExpired] = useState(false)
 
-  const conversationRef = useRef<Conversation | null>(null)
   const afterRef = useRef<string | undefined>(undefined)
-  const initializedRef = useRef(false)
-  const expiredRef = useRef(false)
   const [openedArticle, setOpenedArticle] = useState(false)
   const messagesRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    conversationRef.current = conversation
-  }, [conversation])
 
   useEffect(() => {
     messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: 'smooth' })
@@ -140,14 +134,20 @@ export function VisitorChat() {
 
     const activeSession = session
     let cancelled = false
-    let busy = false
 
-    async function tick() {
-      if (busy || expiredRef.current || conversationRef.current?.status === 'closed') {
+    function handleFailure(caught: unknown) {
+      if (cancelled) {
         return
       }
 
-      busy = true
+      if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
+        setExpired(true)
+      } else {
+        setError(errorMessage(caught))
+      }
+    }
+
+    async function refreshConversation() {
       try {
         const current = await getConversation(
           activeSession.conversationId,
@@ -158,9 +158,14 @@ export function VisitorChat() {
         }
 
         setConversation(current)
-        conversationRef.current = current
+        setError(null)
+      } catch (caught) {
+        handleFailure(caught)
+      }
+    }
 
-        const after = initializedRef.current ? afterRef.current : undefined
+    async function loadMessages(after?: string) {
+      try {
         const page = await listMessages(
           activeSession.conversationId,
           activeSession.visitorToken,
@@ -170,34 +175,63 @@ export function VisitorChat() {
           return
         }
 
-        initializedRef.current = true
         if (page.items.length > 0) {
           afterRef.current = page.items[page.items.length - 1].id
-          setMessages((previous) => mergeMessages(previous, page.items))
         }
 
-        setError(null)
+        setMessages((previous) => (after ? mergeMessages(previous, page.items) : page.items))
       } catch (caught) {
-        if (cancelled) {
-          return
-        }
-
-        if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
-          expiredRef.current = true
-          setExpired(true)
-        } else {
-          setError(errorMessage(caught))
-        }
-      } finally {
-        busy = false
+        handleFailure(caught)
       }
     }
 
-    void tick()
-    const timer = window.setInterval(() => void tick(), 3000)
+    const realtime = createRealtimeConnection(activeSession.visitorToken, {
+      onMessageCreated: (event) => {
+        if (cancelled || event.conversationId !== activeSession.conversationId) {
+          return
+        }
+
+        afterRef.current = event.message.id
+        setMessages((previous) => mergeMessages(previous, [event.message]))
+        setConversation((previous) =>
+          previous
+            ? {
+                ...previous,
+                updatedAt: event.message.createdAt,
+                lastMessage: {
+                  text: event.message.text,
+                  authorType: event.message.authorType,
+                  createdAt: event.message.createdAt,
+                },
+              }
+            : previous,
+        )
+      },
+      onConversationChanged: (conversationId) => {
+        if (!cancelled && conversationId === activeSession.conversationId) {
+          void refreshConversation()
+        }
+      },
+    })
+
+    async function start() {
+      await refreshConversation()
+      await loadMessages()
+      if (cancelled) {
+        return
+      }
+
+      realtime.connection.onreconnected(() => {
+        void refreshConversation()
+        void loadMessages(afterRef.current)
+      })
+      await realtime.start()
+    }
+
+    void start()
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      void realtime.stop()
     }
   }, [session])
 
@@ -240,12 +274,9 @@ export function VisitorChat() {
           visitorToken: created.visitorToken,
         }
         saveSession(createdSession)
-        expiredRef.current = false
-        initializedRef.current = false
         afterRef.current = undefined
         setExpired(false)
         setConversation(created.conversation)
-        conversationRef.current = created.conversation
         setMessages([])
         setSession(createdSession)
         setText('')
@@ -257,7 +288,6 @@ export function VisitorChat() {
           value,
           newIdempotencyKey(),
         )
-        initializedRef.current = true
         afterRef.current = message.id
         setMessages((previous) => mergeMessages(previous, [message]))
         setText('')
@@ -266,7 +296,6 @@ export function VisitorChat() {
     } catch (caught) {
       setError(errorMessage(caught))
       if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
-        expiredRef.current = true
         setExpired(true)
       }
     } finally {
@@ -278,7 +307,6 @@ export function VisitorChat() {
     clearSession()
     setSession(null)
     setConversation(null)
-    conversationRef.current = null
     setMessages([])
     setText('')
     setError(null)
@@ -288,9 +316,7 @@ export function VisitorChat() {
     setRatingScore(0)
     setRatingComment('')
     setExpired(false)
-    expiredRef.current = false
     setOpenedArticle(false)
-    initializedRef.current = false
     afterRef.current = undefined
   }
 
@@ -320,14 +346,12 @@ export function VisitorChat() {
         resolution,
       })
       setConversation(updated)
-      conversationRef.current = updated
       setShowClose(false)
 
       const page = await listMessages(session.conversationId, session.visitorToken, undefined, 100)
       setMessages((previous) => mergeMessages(previous, page.items))
       if (page.items.length > 0) {
         afterRef.current = page.items[page.items.length - 1].id
-        initializedRef.current = true
       }
     } catch (caught) {
       setError(errorMessage(caught))

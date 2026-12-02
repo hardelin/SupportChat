@@ -145,7 +145,8 @@ public sealed class ConversationApiTests : ApiTestBase
             created.VisitorToken))
         {
             AssertStatus(response, HttpStatusCode.OK);
-            Assert.Single((await ReadAsync<MessageListDto>(response)).Items);
+            MessageDto last = Assert.Single((await ReadAsync<MessageListDto>(response)).Items);
+            Assert.Equal(third.Id, last.Id);
         }
     }
 
@@ -354,6 +355,40 @@ public sealed class ConversationApiTests : ApiTestBase
             Assert.Contains(page.Items, item => item.Id == first.Conversation.Id);
             Assert.Contains(page.Items, item => item.Id == second.Conversation.Id);
         }
+    }
+
+    [Fact]
+    public async Task OperatorList_KeysetPaginationReturnsEachConversationOnce()
+    {
+        ConversationCreatedDto first = await CreateConversationAsync("Первый для обхода");
+        ConversationCreatedDto second = await CreateConversationAsync("Второй для обхода");
+        OperatorSessionDto session = await LoginAsync();
+
+        HashSet<Guid> seen = [];
+        string? cursor = null;
+        int pages = 0;
+        do
+        {
+            string suffix = cursor is null ? string.Empty : $"&cursor={Uri.EscapeDataString(cursor)}";
+            using HttpResponseMessage response = await GetAsync(
+                $"/v1/conversations?limit=3{suffix}",
+                session.Token);
+            AssertStatus(response, HttpStatusCode.OK);
+            ConversationPageDto page = await ReadAsync<ConversationPageDto>(response);
+            Assert.True(page.Items.Length <= 3);
+            foreach (ConversationDto item in page.Items)
+            {
+                Assert.True(seen.Add(item.Id), $"Диалог {item.Id} вернулся повторно.");
+            }
+
+            cursor = page.NextCursor;
+            pages++;
+        }
+        while (cursor is not null && pages < 100);
+
+        Assert.Null(cursor);
+        Assert.Contains(first.Conversation.Id, seen);
+        Assert.Contains(second.Conversation.Id, seen);
     }
 
     [Theory]

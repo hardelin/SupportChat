@@ -345,13 +345,18 @@ CREATE TABLE idempotency_records (
 
 -- Очередь FIFO: только waiting-диалоги в порядке создания.
 CREATE INDEX ix_conversations_waiting
-    ON conversations (created_at)
+    ON conversations (created_at, id)
     WHERE status = 'waiting';
 
 -- Активные диалоги конкретного оператора, свежие сверху.
 CREATE INDEX ix_conversations_assigned
     ON conversations (assigned_operator_id, updated_at DESC)
     WHERE assigned_operator_id IS NOT NULL;
+
+-- Все не-waiting диалоги в порядке последнего обновления (курсорная пагинация).
+CREATE INDEX ix_conversations_updated
+    ON conversations (updated_at DESC, id)
+    WHERE status <> 'waiting';
 
 -- Выдача сообщений диалога и after-пагинация по message_no.
 CREATE INDEX ix_messages_conversation_no

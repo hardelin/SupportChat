@@ -3,11 +3,22 @@ using ChatApi.Data;
 using ChatApi.Presentation;
 using ChatApi.Serialization;
 
+using Microsoft.AspNetCore.HttpOverrides;
+
 using Npgsql;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(options => ApiJson.Configure(options.SerializerOptions));
+
+// Бэкенд опубликован только внутри сети compose, перед ним стоит nginx.
+// Доверяем X-Forwarded-* от прокси, чтобы лимиты и логи видели адрес клиента.
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.KnownIPNetworks.Clear();
+    options.KnownProxies.Clear();
+});
 
 string connectionString = builder.Configuration.GetConnectionString("SupportChat")
     ?? throw new InvalidOperationException("Не задана строка подключения SupportChat.");
@@ -27,17 +38,22 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton<TokenService>();
 builder.Services.AddSingleton<RateLimiter>();
 builder.Services.AddSingleton<RequestAuthenticator>();
+builder.Services.AddSingleton<IChatEvents, SignalRChatEvents>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddSingleton<OperatorSessionService>();
 builder.Services.AddSingleton<KnowledgeBaseService>();
 builder.Services.AddSingleton<IdempotencyService>();
 builder.Services.AddSingleton<DatabaseInitializer>();
 builder.Services.AddHostedService<MaintenanceService>();
+builder.Services.AddSignalR();
 
 WebApplication app = builder.Build();
 
+app.UseForwardedHeaders();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.MapChatEndpoints();
+app.MapHealthEndpoints();
+app.MapHub<ChatHub>("/hubs/chat");
 
 await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(CancellationToken.None);
 await app.RunAsync();

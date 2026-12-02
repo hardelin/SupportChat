@@ -1,0 +1,26 @@
+# Git и локальные настройки
+.git
+.gitignore
+.github
+
+# Сборка .NET
+**/bin/
+**/obj/
+**/TestResults/
+tests/coverage/
+tests/coverage-report/
+
+# Node.js и артефакты фронтенда
+frontend/node_modules/
+frontend/dist/
+frontend/.eslintcache
+frontend/.prettiercache
+
+# Секреты и временные файлы
+**/keys/
+.env
+*.local
+
+# Прочее
+*.md
+!README.md

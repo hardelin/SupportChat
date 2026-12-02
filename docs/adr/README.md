@@ -7,9 +7,10 @@
 | ADR | Решение | Статус |
 | --- | --- | --- |
 | [`0001-postgresql.md`](0001-postgresql.md) | PostgreSQL 18 как единственная СУБД | Принято |
-| [`0002-polling-instead-of-websocket.md`](0002-polling-instead-of-websocket.md) | Polling вместо WebSocket для доставки сообщений | Принято |
+| [`0002-polling-instead-of-websocket.md`](0002-polling-instead-of-websocket.md) | Polling вместо WebSocket для доставки сообщений | Заменено 0005 |
 | [`0003-layered-backend.md`](0003-layered-backend.md) | Слоистый бэкенд Presentation / Application / Data | Принято |
 | [`0004-visitor-token-and-idempotency.md`](0004-visitor-token-and-idempotency.md) | visitorToken и Idempotency-Key | Принято |
+| [`0005-realtime-and-keyset-pagination.md`](0005-realtime-and-keyset-pagination.md) | SignalR и keyset-пагинация вместо polling и `OFFSET` | Принято |
 
 ## Связь с документацией
 

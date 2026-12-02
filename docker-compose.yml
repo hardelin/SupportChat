@@ -1,3 +1,5 @@
+name: support-chat
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -7,8 +9,24 @@ services:
       POSTGRES_DB: support_chat
       POSTGRES_USER: support_chat
       POSTGRES_PASSWORD: support_chat
-    ports:
-      - "5432:5432"
+    # Низкие лимиты соединений и памяти: сервер должен укладываться
+    # в общий бюджет 1 ГБ вместе с остальными контейнерами.
+    command:
+      - postgres
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - work_mem=1MB
+      - -c
+      - maintenance_work_mem=16MB
+      - -c
+      - effective_cache_size=96MB
+      - -c
+      - max_parallel_workers=0
+      - -c
+      - max_worker_processes=4
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
@@ -16,6 +34,117 @@ services:
       interval: 5s
       timeout: 5s
       retries: 12
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.30"
+          memory: 256M
+        reservations:
+          cpus: "0.10"
+          memory: 128M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  backend:
+    build:
+      context: .
+      dockerfile: src/ChatApi/Dockerfile
+    container_name: support-chat-backend
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      # Пул не должен исчерпывать max_connections Postgres.
+      ConnectionStrings__SupportChat: >-
+        Host=postgres;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat;Maximum Pool Size=10;Minimum Pool Size=2;Timeout=15;Command Timeout=30
+      Jwt__KeyPath: /app/keys/jwt-signing-key.pem
+      Database__StartupAttempts: "30"
+      DOTNET_gcServer: "0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.35"
+          memory: 384M
+        reservations:
+          cpus: "0.15"
+          memory: 192M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: support-chat-frontend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/healthz || exit 1"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.10"
+          memory: 64M
+        reservations:
+          cpus: "0.05"
+          memory: 32M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
+  gateway:
+    image: nginx:alpine
+    container_name: support-chat-gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./deploy/nginx/gateway.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.10"
+          memory: 64M
+        reservations:
+          cpus: "0.05"
+          memory: 32M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
 
 volumes:
   pgdata:

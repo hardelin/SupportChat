@@ -34,16 +34,17 @@
 | C4 Component | [`docs/c4/03-component-api.md`](docs/c4/03-component-api.md) | Слои Presentation / Application / Data и компоненты API |
 | C4 Code | [`docs/c4/04-code-classes.md`](docs/c4/04-code-classes.md) | Доменные классы, перечисления, интерфейсы репозиториев |
 | Sequence: отправка | [`docs/c4/05-sequence-send-message.md`](docs/c4/05-sequence-send-message.md) | Посетитель отправляет сообщение |
-| Sequence: получение | [`docs/c4/06-sequence-receive-message.md`](docs/c4/06-sequence-receive-message.md) | Оператор получает сообщения через polling |
+| Sequence: получение | [`docs/c4/06-sequence-receive-message.md`](docs/c4/06-sequence-receive-message.md) | Оператор получает сообщения (в лабораторной 5 заменено на SignalR) |
 | Sequence: база знаний | [`docs/c4/07-sequence-knowledge-base.md`](docs/c4/07-sequence-knowledge-base.md) | Подсказки из статей (Ф-1) |
 | Sequence: CSAT | [`docs/c4/08-sequence-rating.md`](docs/c4/08-sequence-rating.md) | Оценка после закрытия диалога (Ф-2) |
 | Логическая схема БД | [`docs/data/logical-schema.md`](docs/data/logical-schema.md) | Отношения, атрибуты, PK/UK/FK, индексы |
 | Физическая схема БД | [`docs/data/physical-schema.sql`](docs/data/physical-schema.sql) | DDL для PostgreSQL 18 с комментариями |
-| ADR | [`docs/adr/README.md`](docs/adr/README.md) | PostgreSQL, polling, слоистый бэкенд, visitorToken |
+| ADR | [`docs/adr/README.md`](docs/adr/README.md) | PostgreSQL, realtime, слоистый бэкенд, visitorToken |
 
-Ключевые решения: REST уровня 2, polling раз в 3 секунды, один экземпляр API,
-PostgreSQL 18, явный SQL на Npgsql, анонимный `visitorToken` с хранением только
-хеша и `Idempotency-Key` с хранением только хеша в течение 24 часов.
+Ключевые решения: REST уровня 2, push-обновления через SignalR (в лабораторной 5),
+один экземпляр API, PostgreSQL 18, явный SQL на Npgsql, анонимный `visitorToken`
+с хранением только хеша и `Idempotency-Key` с хранением только хеша в течение
+24 часов.
 
 ## Что сделано в лабораторной 3
 
@@ -98,6 +99,34 @@ Docker-упаковка приложений) не выполнялись.
 * если Docker недоступен, тесты можно направить на существующую базу
   переменной окружения `TEST_POSTGRES_CONNECTION`.
 
+## Что сделано в лабораторной 5
+
+Сервис упакован в контейнеры и подготовлен к работе под нагрузкой: единая
+точка входа на порту `8080`, обновления доставляются по WebSocket через
+SignalR, а чтение списков и сообщений переведено на курсорную пагинацию.
+
+| Артефакт | Файл | Что внутри |
+| --- | --- | --- |
+| Compose-стек | [`docker-compose.yml`](docker-compose.yml) | PostgreSQL, бэкенд, фронтенд и nginx-gateway с лимитами и healthcheck |
+| Dockerfile бэкенда | [`src/ChatApi/Dockerfile`](src/ChatApi/Dockerfile) | Multi-stage: SDK для сборки, ASP.NET Runtime, non-root, `curl` для healthcheck |
+| Dockerfile фронтенда | [`frontend/Dockerfile`](frontend/Dockerfile) | Multi-stage: Node для сборки, nginx для статики |
+| Маршрутизация | [`deploy/nginx/gateway.conf`](deploy/nginx/gateway.conf) | `/v1/`, `/hubs/`, `/health` → бэкенд, остальное → фронтенд |
+| Realtime | [`src/ChatApi/Presentation/ChatHub.cs`](src/ChatApi/Presentation/ChatHub.cs) | SignalR-хаб `/hubs/chat`, группы диалога и операторов |
+| Оптимизация чтения | [`src/ChatApi/Data/ConversationRepository.cs`](src/ChatApi/Data/ConversationRepository.cs) | Keyset-пагинация вместо `OFFSET`, индексы под сортировку |
+| Скрипт нагрузки | [`scripts/load_simulation.py`](scripts/load_simulation.py) | Асинхронная симуляция посетителей и операторов, статистика статусов и латентности |
+| Методика и результаты | [`docs/stress-test.md`](docs/stress-test.md) | Ограничения ресурсов, сценарии, итоги стресс-теста |
+
+Ключевые изменения:
+
+* фронтенд и бэкенд отдаются с одного адреса `http://localhost:8080`;
+* все контейнеры ограничены по CPU и памяти и имеют healthcheck;
+* Postgres получает не более 20 соединений, пул бэкенда — 10;
+* новые сообщения и изменения диалогов приходят через `messageCreated`
+  и `conversationChanged`, периодический polling удалён;
+* список диалогов читается keyset-курсором без `OFFSET`, сообщения при
+  открытии чата — только последние `limit`, а не вся история;
+* интеграционные тесты по-прежнему запускают PostgreSQL через Testcontainers.
+
 ## Требования
 
 * .NET 10 SDK: <https://dotnet.microsoft.com/en-us/download/dotnet/10.0>
@@ -107,7 +136,34 @@ Docker-упаковка приложений) не выполнялись.
 
 ## Запуск
 
-### 1. PostgreSQL
+### 1. Весь стек в Docker
+
+```bash
+# Из корня репозитория: соберёт образы и поднимет все контейнеры
+docker compose up --build
+```
+
+Откройте <http://localhost:8080>: nginx-gateway отдаёт статический фронтенд,
+а запросы `/v1/`, `/hubs/` и `/health` проксирует в бэкенд. Портов, кроме
+`8080`, на хост не публикуется.
+
+Проверить состояние контейнеров и healthcheck:
+
+```bash
+docker compose ps
+```
+
+Остановить стек:
+
+```bash
+docker compose down
+```
+
+Шаги 2–4 ниже описывают локальный запуск без контейнеров — он удобен для
+разработки. В этом режиме БД поднимается отдельным compose-сервисом, а
+фронтенд проксирует `/v1`, `/hubs` и `/health` на `http://localhost:5000`.
+
+### 2. PostgreSQL
 
 ```bash
 # Из корня репозитория
@@ -115,17 +171,17 @@ docker compose up -d postgres
 ```
 
 `docker-compose.yml` создаёт базу `support_chat`, пользователя `support_chat`
-с паролем `support_chat` и порт `5432`. Данные хранятся в томе `pgdata`.
+с паролем `support_chat` и публикует порт `5432`. Данные хранятся в томе `pgdata`.
 Для PostgreSQL 18 том монтируется в `/var/lib/postgresql` — именно этот каталог
 официальный образ использует как корень кластера.
 
 Проверить готовность:
 
 ```bash
-docker compose ps
+docker compose ps postgres
 ```
 
-### 2. Бэкенд
+### 3. Бэкенд
 
 ```bash
 # Из корня репозитория; API будет доступно на http://localhost:5000
@@ -164,7 +220,7 @@ ConnectionStrings__SupportChat="Host=localhost;Port=5432;Database=support_chat;U
   dotnet run --project src/ChatApi/
 ```
 
-### 3. Фронтенд
+### 4. Фронтенд
 
 ```bash
 cd frontend/
@@ -182,8 +238,9 @@ npm run dev
 * **Консоль оператора** — вход и рабочее место оператора
   (также открывается по адресу <http://localhost:5173/#operator>).
 
-Фронтенд отправляет запросы на относительные пути `/v1/...`, а dev-сервер Vite
-проксирует их на `http://localhost:5000` (см. `frontend/vite.config.ts`).
+Фронтенд отправляет запросы на относительные пути `/v1/...` и подключается
+к хабу `/hubs/chat`, а dev-сервер Vite проксирует `/v1`, `/hubs` и `/health`
+на `http://localhost:5000` (см. `frontend/vite.config.ts`).
 Поэтому CORS не требуется.
 
 ## Методы API
@@ -212,8 +269,16 @@ npm run dev
   повтор с тем же телом возвращает сохранённый ответ, с другим телом — `409`;
 * лимиты: 5 новых диалогов в минуту с IP, 20 сообщений в минуту на диалог,
   10 попыток входа в минуту с IP;
-* список диалогов постраничный, курсор непрозрачный; сообщения — с параметром
-  `after` по идентификатору последнего полученного сообщения.
+* список диалогов постраничный: курсор keyset, без `OFFSET`; ожидающие
+  диалоги идут по возрастанию времени создания, остальные — по убыванию
+  времени обновления;
+* сообщения отдаются по `after` (id последнего известного сообщения);
+  без `after` возвращаются последние `limit` сообщений, а не вся история;
+* изменения приходят по WebSocket через SignalR: `messageCreated` с новым
+  сообщением и `conversationChanged` с id изменившегося диалога.
+
+Служебный endpoint `GET /health` проверяет соединение с PostgreSQL и
+используется healthcheck-ами контейнеров. Хаб обновлений — `/hubs/chat`.
 
 Полное описание — в [`API.yaml`](API.yaml).
 
@@ -226,7 +291,7 @@ npm run dev
 3. Откройте **Консоль оператора**, войдите демо-учёткой.
    Диалог виден в очереди с фильтром «В очереди».
 4. Нажмите «Взять в работу», отправьте ответ.
-   У посетителя через несколько секунд появится ответ оператора.
+   У посетителя сразу появится ответ оператора — обновление приходит по WebSocket.
 5. В консоли нажмите «Закрыть диалог» и выберите итог «Вопрос решён».
 6. У посетителя появится форма оценки: поставьте 5 звёзд и комментарий.
 7. Оценка отображается в карточке диалога у оператора.
@@ -240,36 +305,65 @@ npm run dev
 ```text
 ├── API.yaml                 # OpenAPI 3.1: описание API
 ├── PRD.md                   # продуктовая спецификация
-├── docker-compose.yml       # PostgreSQL 18 для локального запуска
+├── docker-compose.yml       # полный стек: PostgreSQL, backend, frontend, gateway
+├── .dockerignore            # исключения для контекста сборки
 ├── redocly.yaml             # настройки линтера OpenAPI
 ├── Chat.slnx                # solution для C#
 ├── .config/
 │   └── dotnet-tools.json    # инструменты покрытия (dotnet-coverage, reportgenerator)
-├── docs/                    # архитектурная документация лабораторной 2
+├── deploy/
+│   └── nginx/gateway.conf   # единая точка входа и маршрутизация на порту 8080
+├── docs/                    # архитектурная документация
 │   ├── README.md            # индекс документации и ключевые решения
 │   ├── c4/                  # C4-диаграммы и sequence-диаграммы
 │   ├── data/                # логическая и физическая схемы БД
-│   └── adr/                 # архитектурные решения
+│   ├── adr/                 # архитектурные решения
+│   └── stress-test.md       # методика и результаты стресс-теста
 ├── src/
 │   └── ChatApi/             # бэкенд: ASP.NET Core Minimal API
-│       ├── Program.cs       # DI, middleware, инициализация БД
+│       ├── Program.cs       # DI, middleware, инициализация БД, SignalR
+│       ├── Dockerfile       # multi-stage образ, non-root, healthcheck
 │       ├── Domain/          # доменные модели, перечисления, валидация
 │       ├── Data/            # репозитории на Npgsql
 │       ├── Application/     # сценарии, JWT, Argon2id, лимиты, обслуживание
-│       ├── Presentation/    # DTO, endpoints, middleware ошибок
+│       ├── Presentation/    # DTO, endpoints, ChatHub, middleware ошибок
 │       ├── Serialization/   # настройки JSON и формат дат
 │       └── appsettings.json # строка подключения, JWT, seed
 ├── tests/
 │   ├── ChatApi.Tests/       # xUnit: модульные и интеграционные тесты
 │   └── tests.runsettings    # настройки Coverlet для отчёта о покрытии
 ├── scripts/
+│   ├── load_simulation.py   # асинхронная симуляция нагрузки
+│   ├── requirements.txt     # зависимости скрипта нагрузки (aiohttp)
 │   └── run-tests-with-coverage.ps1 # тесты и HTML-отчёт о покрытии
 └── frontend/                # фронтенд: React + TypeScript, сборка Vite
+    ├── Dockerfile           # multi-stage: сборка Vite и раздача nginx
+    ├── nginx.conf           # статика и SPA-фолбэк
     ├── src/App.tsx          # переключение режимов
     ├── src/api/chat.ts      # типы и вызовы API
+    ├── src/api/realtime.ts  # клиент SignalR
     ├── src/components/      # VisitorChat и OperatorConsole
-    └── vite.config.ts       # прокси /v1 на бэкенд
+    └── vite.config.ts       # прокси /v1, /hubs и /health на бэкенд
 ```
+
+## Симуляция нагрузки
+
+```bash
+# Зависимости скрипта (Python 3.10+)
+python -m pip install -r scripts/requirements.txt
+
+# 40 посетителей и 2 оператора в течение 10 минут
+python scripts/load_simulation.py \
+  --base-url http://localhost:8080 \
+  --users 40 --interval 4 --duration 600 --operators 2
+```
+
+Скрипт асинхронный: посетители создают диалоги, переписываются и читают
+историю, операторы периодически запрашивают список и сообщения. В конце
+печатается сводка по статусам, ошибкам, пропускной способности и перцентилям
+латентности. Параметры `--users`, `--interval`, `--duration` и `--ramp-up`
+задают интенсивность и длительность. Методика, лимиты контейнеров и
+результаты прогонов описаны в [`docs/stress-test.md`](docs/stress-test.md).
 
 ## Сборка и проверки
 
@@ -331,13 +425,18 @@ npx @redocly/cli lint API.yaml
 
 ## Ограничения учебной реализации
 
-* API рассчитан на один экземпляр: лимиты частоты и очередь хранятся в памяти
-  процесса, а не в Redis.
-* Уведомления доставляются polling-ом: виджет опрашивает диалог раз в 3 секунды,
-  консоль — список раз в 5 секунд.
+* API рассчитан на один экземпляр: лимиты частоты, группы SignalR и очередь
+  хранятся в памяти процесса, а не в Redis. Горизонтальное масштабирование
+  потребует общего хранилища и backplane для SignalR.
+* Обновления доставляются по WebSocket через SignalR; периодического polling
+  в клиентах больше нет.
+* Бэкенд доверяет заголовкам `X-Forwarded-*` от любого прокси, потому что
+  порт наружу публикует только nginx из той же сети compose. При публикации
+  бэкенда напрямую список доверенных прокси нужно ограничить.
 * Нет загрузки файлов, интеграции с внешней базой знаний и отправки email.
-* Необязательные задания лабораторной 3 (feature request, журнал действий,
-  Docker-упаковка фронтенда и бэкенда) не выполнялись.
+* Необязательные задания лабораторной 3 (feature request, журнал действий
+  пользователя) не выполнялись; Docker-упаковка и маршрутизация выполнены
+  в лабораторной 5.
 
 ## Ссылки
 

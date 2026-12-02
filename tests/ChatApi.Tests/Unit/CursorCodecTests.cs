@@ -11,39 +11,52 @@ namespace ChatApi.Tests.Unit;
 
 public sealed class CursorCodecTests
 {
+    private static readonly DateTimeOffset CreatedAt = new(2026, 1, 1, 10, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset UpdatedAt = new(2026, 1, 1, 11, 0, 0, TimeSpan.Zero);
+    private static readonly Guid ConversationId = Guid.Parse("6f1c2d7a-8b4d-4c1e-9a6f-2d3e4f5a6b7c");
+
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(20)]
-    public void EncodeAndDecode_RoundTripsOffset(int offset)
+    [InlineData(ConversationCursor.WaitingGroup)]
+    [InlineData(ConversationCursor.OtherGroup)]
+    public void EncodeAndDecode_RoundTripsCursor(int group)
     {
-        string cursor = CursorCodec.Encode(offset);
+        ConversationCursor cursor = new(group, CreatedAt, UpdatedAt, ConversationId);
 
-        int actual = CursorCodec.Decode(cursor);
+        ConversationCursor? actual = CursorCodec.Decode(CursorCodec.Encode(cursor));
 
-        Assert.Equal(offset, actual);
+        Assert.Equal(cursor, actual);
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
-    public void Decode_ReturnsZeroWithoutCursor(string? cursor)
+    public void Decode_ReturnsNullWithoutCursor(string? cursor)
     {
-        int actual = CursorCodec.Decode(cursor);
-
-        Assert.Equal(0, actual);
+        Assert.Null(CursorCodec.Decode(cursor));
     }
 
     [Fact]
-    public void Decode_RejectsNegativeOffset()
+    public void Decode_RejectsUnknownGroup()
     {
-        string cursor = EncodeJson("""{"Offset":-1}""");
+        string cursor = EncodeJson(
+            $$"""{"Group":2,"CreatedAt":"{{CreatedAt:O}}","UpdatedAt":"{{UpdatedAt:O}}","Id":"{{ConversationId:D}}"}""");
 
         ApiException exception = Assert.Throws<ApiException>(() => CursorCodec.Decode(cursor));
 
         Assert.Equal("validation-error", exception.Code);
         Assert.Equal("cursor", Assert.Single(exception.Details!).Field);
+    }
+
+    [Fact]
+    public void Decode_RejectsEmptyConversationId()
+    {
+        string cursor = EncodeJson(
+            $$"""{"Group":0,"CreatedAt":"{{CreatedAt:O}}","UpdatedAt":"{{UpdatedAt:O}}","Id":"{{Guid.Empty:D}}"}""");
+
+        ApiException exception = Assert.Throws<ApiException>(() => CursorCodec.Decode(cursor));
+
+        Assert.Equal("validation-error", exception.Code);
     }
 
     [Fact]

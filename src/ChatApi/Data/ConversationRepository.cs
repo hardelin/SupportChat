@@ -60,7 +60,7 @@ public sealed class ConversationRepository
         bool assignedToMe,
         Guid operatorId,
         int limit,
-        int offset,
+        ConversationCursor? after,
         CancellationToken cancellationToken)
     {
         List<string> conditions = new();
@@ -74,6 +74,29 @@ public sealed class ConversationRepository
             conditions.Add("c.assigned_operator_id = @operator_id");
         }
 
+        if (after is not null)
+        {
+            // Ключ курсора: сначала waiting-диалоги по created_at ASC, затем
+            // остальные по updated_at DESC. Сравнение по кортежу исключает
+            // повторную выдачу строк и позволяет обойтись без OFFSET.
+            conditions.Add("""
+                (
+                    CASE WHEN c.status = 'waiting' THEN 0 ELSE 1 END > @after_group
+                    OR (
+                        CASE WHEN c.status = 'waiting' THEN 0 ELSE 1 END = @after_group
+                        AND (
+                            (@after_group = 0
+                                AND (c.created_at > @after_created_at
+                                    OR (c.created_at = @after_created_at AND c.id > @after_id)))
+                            OR (@after_group = 1
+                                AND (c.updated_at < @after_updated_at
+                                    OR (c.updated_at = @after_updated_at AND c.id > @after_id)))
+                        )
+                    )
+                )
+                """);
+        }
+
         string where = conditions.Count == 0 ? string.Empty : $"WHERE {string.Join(" AND ", conditions)}";
         string sql = $"""
             SELECT {SelectProjection}
@@ -84,16 +107,23 @@ public sealed class ConversationRepository
                 CASE WHEN c.status = 'waiting' THEN c.created_at END ASC,
                 CASE WHEN c.status <> 'waiting' THEN c.updated_at END DESC,
                 c.id
-            LIMIT @limit OFFSET @offset
+            LIMIT @limit
             """;
 
         await using NpgsqlCommand command = new(sql, connection);
         command.Parameters.AddWithValue("limit", limit);
-        command.Parameters.AddWithValue("offset", offset);
         command.Parameters.AddWithValue("operator_id", operatorId);
         if (status is not null)
         {
             command.Parameters.AddWithValue("status", status.Value.ToDb());
+        }
+
+        if (after is not null)
+        {
+            command.Parameters.AddWithValue("after_group", after.Group);
+            command.Parameters.AddWithValue("after_created_at", after.CreatedAt);
+            command.Parameters.AddWithValue("after_updated_at", after.UpdatedAt);
+            command.Parameters.AddWithValue("after_id", after.Id);
         }
 
         List<Conversation> items = new();

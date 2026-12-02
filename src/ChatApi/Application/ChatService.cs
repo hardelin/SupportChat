@@ -20,6 +20,7 @@ public sealed class ChatService(
     RatingRepository ratings,
     OperatorRepository operators,
     AnalyticsRepository analytics,
+    IChatEvents events,
     ILogger<ChatService> logger)
 {
     private const int DefaultWaitSeconds = 300;
@@ -77,6 +78,7 @@ public sealed class ChatService(
         int position = await conversations.GetQueuePositionAsync(connection, conversation.CreatedAt, cancellationToken);
         QueueInfo queue = await BuildQueueAsync(connection, position, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await events.ConversationChangedAsync(conversationId, CancellationToken.None);
 
         return new CreateConversationResult(new ConversationDetails(conversation, queue), visitorToken);
     }
@@ -98,7 +100,7 @@ public sealed class ChatService(
         int limit,
         CancellationToken cancellationToken)
     {
-        int offset = CursorCodec.Decode(cursor);
+        ConversationCursor? after = CursorCodec.Decode(cursor);
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
         IReadOnlyList<Conversation> found = await conversations.ListAsync(
             connection,
@@ -106,7 +108,7 @@ public sealed class ChatService(
             assignedToMe,
             operatorId,
             limit + 1,
-            offset,
+            after,
             cancellationToken);
 
         string? nextCursor = null;
@@ -114,7 +116,7 @@ public sealed class ChatService(
         if (found.Count > limit)
         {
             items = found.Take(limit).ToArray();
-            nextCursor = CursorCodec.Encode(offset + limit);
+            nextCursor = CursorCodec.Encode(ConversationCursor.FromConversation(items[^1]));
         }
 
         return new ConversationPage(items, nextCursor);
@@ -246,6 +248,8 @@ public sealed class ChatService(
             null,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await events.MessageCreatedAsync(conversationId, message, CancellationToken.None);
+        await events.ConversationChangedAsync(conversationId, CancellationToken.None);
         return message;
     }
 
@@ -285,6 +289,7 @@ public sealed class ChatService(
             score,
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        await events.ConversationChangedAsync(conversationId, CancellationToken.None);
         return rating;
     }
 
@@ -324,6 +329,7 @@ public sealed class ChatService(
                 null,
                 cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            await events.ConversationChangedAsync(conversationId, CancellationToken.None);
             closed++;
         }
 
@@ -399,6 +405,7 @@ public sealed class ChatService(
             cancellationToken,
             transaction) ?? throw new InvalidOperationException("Обновлённый диалог не найден.");
         await transaction.CommitAsync(cancellationToken);
+        await events.ConversationChangedAsync(existing.Id, CancellationToken.None);
         return new ConversationDetails(updated, null);
     }
 
@@ -452,6 +459,7 @@ public sealed class ChatService(
             cancellationToken,
             transaction) ?? throw new InvalidOperationException("Обновлённый диалог не найден.");
         await transaction.CommitAsync(cancellationToken);
+        await events.ConversationChangedAsync(existing.Id, CancellationToken.None);
         return new ConversationDetails(updated, null);
     }
 

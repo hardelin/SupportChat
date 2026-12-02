@@ -66,6 +66,15 @@ public sealed class SystemApiTests : ApiTestBase
     }
 
     [Fact]
+    public async Task Health_ReturnsOkWhenDatabaseIsAvailable()
+    {
+        using HttpResponseMessage response = await GetAsync("/health");
+
+        AssertStatus(response, HttpStatusCode.OK);
+        Assert.Contains("\"status\":\"ok\"", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task InvalidJsonValueForTextField_ReturnsValidationError()
     {
         using HttpResponseMessage response = await SendAsync(
