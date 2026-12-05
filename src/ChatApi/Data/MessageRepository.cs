@@ -65,15 +65,30 @@ public sealed class MessageRepository
         int limit,
         CancellationToken cancellationToken)
     {
-        string afterCondition = afterMessageNo is null ? string.Empty : "AND message_no > @after_no";
-        string sql = $"""
-            SELECT id, conversation_id, author_type::text, author_name,
-                   author_operator_id, body, message_no, created_at
-            FROM support_chat.messages
-            WHERE conversation_id = @conversation_id {afterCondition}
-            ORDER BY message_no
-            LIMIT @limit
-            """;
+        // Без after возвращаем последние limit сообщений: при открытии чата
+        // не нужно загружать всю историю. С after — следующие по порядку.
+        string sql = afterMessageNo is null
+            ? """
+                SELECT id, conversation_id, author_type::text, author_name,
+                       author_operator_id, body, message_no, created_at
+                FROM (
+                    SELECT id, conversation_id, author_type, author_name,
+                           author_operator_id, body, message_no, created_at
+                    FROM support_chat.messages
+                    WHERE conversation_id = @conversation_id
+                    ORDER BY message_no DESC
+                    LIMIT @limit
+                ) recent
+                ORDER BY message_no
+                """
+            : """
+                SELECT id, conversation_id, author_type::text, author_name,
+                       author_operator_id, body, message_no, created_at
+                FROM support_chat.messages
+                WHERE conversation_id = @conversation_id AND message_no > @after_no
+                ORDER BY message_no
+                LIMIT @limit
+                """;
         await using NpgsqlCommand command = new(sql, connection);
         command.Parameters.AddWithValue("conversation_id", conversationId);
         command.Parameters.AddWithValue("limit", limit);

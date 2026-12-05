@@ -160,6 +160,8 @@ export function VisitorChat() {
         setConversation(current)
         conversationRef.current = current
 
+        // Без after бэкенд отдаёт последние limit сообщений — это окно,
+        // которое посетитель видит при первом открытии виджета.
         const after = initializedRef.current ? afterRef.current : undefined
         const page = await listMessages(
           activeSession.conversationId,
@@ -257,8 +259,11 @@ export function VisitorChat() {
           value,
           newIdempotencyKey(),
         )
-        initializedRef.current = true
-        afterRef.current = message.id
+        // Если первая страница ещё не загрузилась, не сдвигаем after:
+        // следующий tick без after заберёт последние сообщения вместе с этим.
+        if (initializedRef.current) {
+          afterRef.current = message.id
+        }
         setMessages((previous) => mergeMessages(previous, [message]))
         setText('')
         void loadSuggestions(value)

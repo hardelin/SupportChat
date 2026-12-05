@@ -74,7 +74,7 @@ flowchart TB
 | ChatService | Статусы, очередь, назначение, сообщения, системные сообщения, CSAT | `POST/GET/PATCH` диалогов, `GET/POST` сообщений, `PUT` оценки |
 | KnowledgeBaseService | Поиск опубликованных статей по `search_vector` | `GET /v1/knowledge-base/articles[/{id}]` |
 | OperatorSessionService | Проверка пароля, JWT RS256, отзыв сессии | `POST/DELETE /v1/operator-sessions` |
-| Idempotency & Analytics | Хеш запроса, ответ первого запроса, TTL 24 часа, события и метрики | создание диалога и отправка сообщения |
+| Idempotency & Analytics | Хеш запроса, ответ первого запроса, TTL 24 часа, события и метрики из PRD 3.2 для внутреннего отчёта | создание диалога и отправка сообщения |
 | ChatRepository | SQL по диалогам, сообщениям и оценкам, `after`-пагинация | — |
 | DirectoryRepository | SQL по операторам, сессиям и статьям базы знаний | — |
 | PlatformRepository | SQL по ключам идемпотентности и событиям аналитики | — |
@@ -87,7 +87,8 @@ flowchart TB
 | ChatService | `ConversationService`, `MessageService`, `RatingService` |
 | ChatRepository | `ConversationRepository`, `MessageRepository`, `RatingRepository` |
 | DirectoryRepository | `OperatorRepository`, `ArticleRepository` |
-| PlatformRepository | `IdempotencyRepository`, `AnalyticsRepository` |
+| PlatformRepository | `IdempotencyRepository` |
+| Analytics | `AnalyticsService`, `AnalyticsRepository` |
 
 ## Правила слоёв
 

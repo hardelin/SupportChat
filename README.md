@@ -90,6 +90,7 @@ Docker-упаковка приложений) не выполнялись.
 | Настройки покрытия | [`tests/tests.runsettings`](tests/tests.runsettings) | Coverlet, исключение тестового и сгенерированного кода |
 | Скрипт отчёта | [`scripts/run-tests-with-coverage.ps1`](scripts/run-tests-with-coverage.ps1) | Запуск тестов, объединение данных, HTML-отчёт |
 | Инструменты покрытия | [`.config/dotnet-tools.json`](.config/dotnet-tools.json) | `dotnet-coverage` и `reportgenerator` |
+| Внутренний отчёт по метрикам | [`src/ChatApi/Presentation/MetricsReportCommand.cs`](src/ChatApi/Presentation/MetricsReportCommand.cs) | Метрики из раздела 3.2 PRD по сохранённым данным |
 
 * интеграционные тесты запускают приложение в памяти и работают с настоящим
   PostgreSQL, который поднимается через Testcontainers;
@@ -97,6 +98,22 @@ Docker-упаковка приложений) не выполнялись.
   а схема БД пересоздаётся перед прогоном;
 * если Docker недоступен, тесты можно направить на существующую базу
   переменной окружения `TEST_POSTGRES_CONNECTION`.
+
+### Внутренний отчёт по метрикам
+
+FR-27 требует считать метрики из раздела 3.2 PRD и отдавать их внутреннему
+отчёту без публичного API. Отчёт строится отдельной командой бэкенда:
+
+```bash
+dotnet run --project src/ChatApi -- \
+  --metrics-report --from 2026-11-01 --to 2026-11-30
+```
+
+По умолчанию берутся последние 30 дней, а результат пишется в
+`metrics-report.json`. Опция `--output -` выводит JSON в stdout, `--output
+path/to/report.json` задаёт другой файл. В отчёт попадают активные диалоги,
+длина очереди, deflection rate, CSAT, доля оценок, среднее время первого
+ответа и его p95. HTTP-метода для метрик нет.
 
 ## Требования
 
