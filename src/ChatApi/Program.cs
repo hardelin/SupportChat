@@ -43,9 +43,18 @@ builder.Services.AddSingleton<ChatService>();
 builder.Services.AddSingleton<OperatorSessionService>();
 builder.Services.AddSingleton<KnowledgeBaseService>();
 builder.Services.AddSingleton<IdempotencyService>();
+builder.Services.AddSingleton<AnalyticsService>();
 builder.Services.AddSingleton<DatabaseInitializer>();
 builder.Services.AddHostedService<MaintenanceService>();
 builder.Services.AddSignalR();
+
+bool metricsReportRequested = MetricsReportOptions.IsRequested(args);
+if (metricsReportRequested)
+{
+    // Отчёт печатается в файл, поэтому журнал инициализации не должен
+    // смешиваться с его содержимым.
+    builder.Logging.ClearProviders();
+}
 
 WebApplication app = builder.Build();
 
@@ -56,6 +65,18 @@ app.MapHealthEndpoints();
 app.MapHub<ChatHub>("/hubs/chat");
 
 await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(CancellationToken.None);
+
+if (metricsReportRequested)
+{
+    Environment.ExitCode = await MetricsReportCommand.RunAsync(
+        args,
+        app.Services,
+        Console.Out,
+        Console.Error,
+        CancellationToken.None);
+    return;
+}
+
 await app.RunAsync();
 
 /// <summary>

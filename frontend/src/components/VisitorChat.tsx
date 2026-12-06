@@ -164,6 +164,8 @@ export function VisitorChat() {
       }
     }
 
+    // Без after бэкенд отдаёт последние limit сообщений — это окно,
+    // которое посетитель видит при первом открытии виджета.
     async function loadMessages(after?: string) {
       try {
         const page = await listMessages(

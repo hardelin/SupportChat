@@ -1,5 +1,7 @@
 using System.Net;
 
+using Npgsql;
+
 using Xunit;
 
 namespace ChatApi.Tests.Integration;
@@ -148,6 +150,23 @@ public sealed class ConversationApiTests : ApiTestBase
             MessageDto last = Assert.Single((await ReadAsync<MessageListDto>(response)).Items);
             Assert.Equal(third.Id, last.Id);
         }
+    }
+
+    [Fact]
+    public async Task MessageList_WithoutAfter_ReturnsLatestWindow()
+    {
+        ConversationCreatedDto created = await CreateConversationAsync("Длинная история");
+        await InsertMessagesAsync(created.Conversation.Id, 60);
+
+        using HttpResponseMessage response = await GetAsync(
+            $"/v1/conversations/{created.Conversation.Id:D}/messages?limit=10",
+            created.VisitorToken);
+
+        AssertStatus(response, HttpStatusCode.OK);
+        MessageListDto messages = await ReadAsync<MessageListDto>(response);
+        Assert.Equal(10, messages.Items.Length);
+        Assert.Equal("Сообщение 51", messages.Items[0].Text);
+        Assert.Equal("Сообщение 60", messages.Items[9].Text);
     }
 
     [Theory]
@@ -417,5 +436,20 @@ public sealed class ConversationApiTests : ApiTestBase
 
         AssertStatus(response, HttpStatusCode.Forbidden);
         Assert.Equal("forbidden", (await ReadErrorAsync(response)).Code);
+    }
+
+    private static async Task InsertMessagesAsync(Guid conversationId, int count)
+    {
+        const string sql = """
+            INSERT INTO support_chat.messages (conversation_id, author_type, author_name, body)
+            SELECT @conversation_id, 'visitor', 'Посетитель', 'Сообщение ' || value::text
+            FROM generate_series(1, @count) AS value
+            """;
+        await using NpgsqlConnection connection = new(TestSettings.ConnectionString);
+        await connection.OpenAsync(CancellationToken.None);
+        await using NpgsqlCommand command = new(sql, connection);
+        command.Parameters.AddWithValue("conversation_id", conversationId);
+        command.Parameters.AddWithValue("count", count);
+        _ = await command.ExecuteNonQueryAsync(CancellationToken.None);
     }
 }
