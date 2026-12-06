@@ -1,11 +1,8 @@
 using System.Net;
 using System.Text.Json;
 
-using ChatApi.Application;
 using ChatApi.Domain;
 using ChatApi.Presentation;
-
-using Microsoft.Extensions.DependencyInjection;
 
 using Npgsql;
 
@@ -36,11 +33,7 @@ public sealed class AnalyticsReportTests : ApiTestBase
         ConversationCreatedDto unresolved = await CreateConversationAsync("Вопрос не решён");
         await CloseAsync(unresolved.Conversation.Id, unresolved.VisitorToken, "unresolved");
 
-        AnalyticsService analytics = Factory.Services.GetRequiredService<AnalyticsService>();
-        ProductMetrics metrics = await analytics.GetMetricsAsync(
-            DateTimeOffset.UtcNow.AddHours(-1),
-            DateTimeOffset.UtcNow.AddHours(1),
-            CancellationToken.None);
+        ProductMetrics metrics = await RunReportAsync();
 
         Assert.Equal(1, metrics.ActiveConversations);
         Assert.Equal(1, metrics.QueueLength);
@@ -96,6 +89,25 @@ public sealed class AnalyticsReportTests : ApiTestBase
 
         using HttpResponseMessage response = await GetAsync("/internal/metrics");
         AssertStatus(response, HttpStatusCode.NotFound);
+    }
+
+    private async Task<ProductMetrics> RunReportAsync()
+    {
+        using StringWriter output = new();
+        using StringWriter error = new();
+        int exitCode = await MetricsReportCommand.RunAsync(
+            ["--metrics-report", "--output", "-"],
+            Factory.Services,
+            output,
+            error,
+            CancellationToken.None);
+
+        Assert.Equal(0, exitCode);
+        Assert.Equal(string.Empty, error.ToString());
+        ProductMetrics? metrics = JsonSerializer.Deserialize<ProductMetrics>(
+            output.ToString(),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        return Assert.IsType<ProductMetrics>(metrics);
     }
 
     private async Task TakeAsync(Guid conversationId, string token)
