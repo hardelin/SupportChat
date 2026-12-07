@@ -15,6 +15,9 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         {
             ["ConnectionStrings:SupportChat"] = TestSettings.ConnectionString,
             ["Jwt:KeyPath"] = TestSettings.JwtKeyPath,
+            ["Seed:OperatorEmail"] = TestSettings.OperatorEmail,
+            ["Seed:OperatorPassword"] = TestSettings.OperatorPassword,
+            ["Seed:OperatorDisplayName"] = TestSettings.OperatorDisplayName,
             ["Database:StartupAttempts"] = "1",
             ["Logging:LogLevel:Default"] = "Warning",
 

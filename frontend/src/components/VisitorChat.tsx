@@ -237,7 +237,7 @@ export function VisitorChat() {
     }
   }, [session])
 
-  async function loadSuggestions(source: string) {
+  async function loadSuggestions(source: string, token: string) {
     const query = source.trim().slice(0, 500)
     if (query.length < 2) {
       setSuggestions([])
@@ -245,7 +245,7 @@ export function VisitorChat() {
     }
 
     try {
-      const result = await searchArticles(query, 3)
+      const result = await searchArticles(query, token, 3)
       setSuggestions(result.items)
     } catch {
       // Подсказки не должны мешать переписке.
@@ -282,7 +282,7 @@ export function VisitorChat() {
         setMessages([])
         setSession(createdSession)
         setText('')
-        void loadSuggestions(value)
+        void loadSuggestions(value, created.visitorToken)
       } else {
         const message = await sendMessage(
           session.conversationId,
@@ -293,7 +293,7 @@ export function VisitorChat() {
         afterRef.current = message.id
         setMessages((previous) => mergeMessages(previous, [message]))
         setText('')
-        void loadSuggestions(value)
+        void loadSuggestions(value, session.visitorToken)
       }
     } catch (caught) {
       setError(errorMessage(caught))
@@ -363,10 +363,14 @@ export function VisitorChat() {
   }
 
   async function openArticle(articleId: string) {
+    if (!session) {
+      return
+    }
+
     setArticleLoading(true)
     setError(null)
     try {
-      const found = await getArticle(articleId)
+      const found = await getArticle(articleId, session.visitorToken)
       setOpenedArticle(true)
       setArticle(found)
     } catch (caught) {

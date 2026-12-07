@@ -22,6 +22,7 @@ import argparse
 import asyncio
 import json
 import math
+import os
 import random
 import sys
 import time
@@ -205,6 +206,7 @@ async def visitor_worker(
                 args,
                 "GET",
                 f"/v1/knowledge-base/articles?query={quote(QUESTION)}&limit=3",
+                token=token,
                 client_ip=client_ip,
             )
 
@@ -363,8 +365,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="не подставлять X-Forwarded-For (все клиенты с одного адреса)",
     )
-    parser.add_argument("--operator-email", default="anna.petrova@example.com")
-    parser.add_argument("--operator-password", default="correct-horse-battery")
+    parser.add_argument(
+        "--operator-email",
+        default=os.environ.get("OPERATOR_EMAIL", "anna.petrova@example.com"),
+        help="email оператора (или OPERATOR_EMAIL)",
+    )
+    parser.add_argument(
+        "--operator-password",
+        default=os.environ.get("OPERATOR_PASSWORD", ""),
+        help="пароль оператора; задайте через аргумент или OPERATOR_PASSWORD",
+    )
     parser.add_argument("--seed", type=int, default=None, help="зерно генератора случайных чисел")
     args = parser.parse_args(argv)
 
@@ -372,6 +382,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--users и --operators не могут быть отрицательными")
     if args.users == 0 and args.operators == 0:
         parser.error("нужен хотя бы один посетитель или оператор")
+    if args.operators > 0 and not args.operator_password:
+        parser.error("задайте --operator-password или переменную OPERATOR_PASSWORD")
     if args.interval <= 0 or args.operator_interval <= 0 or args.duration <= 0:
         parser.error("интервалы и длительность должны быть положительными")
     if not 0.0 <= args.jitter < 1.0:

@@ -7,7 +7,7 @@ namespace ChatApi.Tests.Unit;
 public sealed class PasswordHasherTests
 {
     private static readonly PasswordHasher Hasher = new();
-    private static readonly string EncodedHash = Hasher.Hash("correct-horse-battery");
+    private static readonly string EncodedHash = Hasher.Hash("unit-test-password");
 
     [Fact]
     public void Hash_UsesArgon2idFormat()
@@ -18,7 +18,7 @@ public sealed class PasswordHasherTests
     [Fact]
     public void Verify_AcceptsCorrectPassword()
     {
-        Assert.True(Hasher.Verify("correct-horse-battery", EncodedHash));
+        Assert.True(Hasher.Verify("unit-test-password", EncodedHash));
     }
 
     [Theory]
@@ -40,15 +40,15 @@ public sealed class PasswordHasherTests
     [InlineData("bcrypt$19456$2$1$c2FsdA==$aGFzaA==")]
     public void Verify_RejectsMalformedEncoding(string encoded)
     {
-        Assert.False(Hasher.Verify("correct-horse-battery", encoded));
+        Assert.False(Hasher.Verify("unit-test-password", encoded));
     }
 
     [Fact]
     public void Hash_ProducesDifferentSaltForEveryCall()
     {
-        string other = Hasher.Hash("correct-horse-battery");
+        string other = Hasher.Hash("unit-test-password");
 
         Assert.NotEqual(EncodedHash, other);
-        Assert.True(Hasher.Verify("correct-horse-battery", other));
+        Assert.True(Hasher.Verify("unit-test-password", other));
     }
 }

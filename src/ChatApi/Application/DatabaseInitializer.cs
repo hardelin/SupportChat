@@ -184,8 +184,18 @@ public sealed class DatabaseInitializer(
 
     private async Task SeedOperatorAsync(NpgsqlConnection connection, CancellationToken cancellationToken)
     {
+        string? password = configuration["Seed:OperatorPassword"];
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            // Пароль демо-оператора — секрет. Без явно заданного значения
+            // оператор не создаётся, чтобы в репозитории не было учётных данных
+            // по умолчанию.
+            logger.LogInformation(
+                "Демо-оператор не создан: переменная Seed:OperatorPassword не задана.");
+            return;
+        }
+
         string email = (configuration["Seed:OperatorEmail"] ?? "anna.petrova@example.com").Trim().ToLowerInvariant();
-        string password = configuration["Seed:OperatorPassword"] ?? "correct-horse-battery";
         string displayName = configuration["Seed:OperatorDisplayName"] ?? "Анна Петрова";
 
         const string sql = """
@@ -200,7 +210,7 @@ public sealed class DatabaseInitializer(
         int inserted = await command.ExecuteNonQueryAsync(cancellationToken);
         if (inserted > 0)
         {
-            logger.LogInformation("Создан демо-оператор {Email}.", email);
+            logger.LogInformation("Создан оператор {Email} из настроек запуска.", email);
         }
     }
 

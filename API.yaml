@@ -39,9 +39,17 @@ info:
     ## Аутентификация
     * **Посетитель** получает `visitorToken` один раз при создании диалога и передаёт его
       в заголовке `Authorization: Bearer <visitorToken>`.
-    * **Оператор** получает JWT при входе (`POST /v1/operator-sessions`) и передаёт его
-      в заголовке `Authorization: Bearer <jwt>`.
-    * Публичные методы (создание диалога, поиск по базе знаний, вход оператора) не требуют токена.
+    * **Оператор** регистрируется через `POST /v1/operators`, входит через
+      `POST /v1/operator-sessions` и передаёт полученный JWT в заголовке
+      `Authorization: Bearer <jwt>`.
+    * Без токена доступны только создание диалога, регистрация и вход оператора,
+      а также проверка работоспособности. База знаний, диалоги, сообщения и оценки
+      требуют действующий токен посетителя или оператора.
+
+    ## Политика паролей
+    Пароль оператора содержит от 8 до 128 символов. Хранится только Argon2id-хеш.
+    Ошибка входа всегда одна и та же и не позволяет определить, существует ли учётная
+    запись. Регистрация также не раскрывает, занят ли адрес.
 
     ## Связанные документы
     Продуктовые требования, сценарии и модель состояний описаны в файле `PRD.md`.
@@ -67,7 +75,7 @@ tags:
   - name: Knowledge base
     description: Статьи базы знаний и подсказки для самообслуживания
   - name: Operator sessions
-    description: Аутентификация операторов поддержки
+    description: Регистрация, аутентификация и завершение сессий операторов поддержки
 
 paths:
   /v1/conversations:
@@ -510,7 +518,10 @@ paths:
         Если ничего не найдено, возвращается пустой список `items`.
 
         Статьи публикуются из репозитория при деплое; метода создания статьи в API нет.
-      security: []
+        Метод требует токен посетителя или оператора.
+      security:
+        - visitorToken: []
+        - operatorToken: []
       parameters:
         - name: query
           in: query
@@ -547,6 +558,8 @@ paths:
                     url: https://shop.example.com/help/email-confirmation-code
         '400':
           $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -557,8 +570,10 @@ paths:
       tags: [Knowledge base]
       operationId: getArticle
       summary: Получить статью базы знаний
-      description: Возвращает полный текст статьи в формате Markdown.
-      security: []
+      description: Возвращает полный текст статьи в формате Markdown. Требует токен посетителя или оператора.
+      security:
+        - visitorToken: []
+        - operatorToken: []
       responses:
         '200':
           description: Статья.
@@ -581,8 +596,51 @@ paths:
 
                   Если письма нет и там, запросите код повторно через 60 секунд.
                 updatedAt: '2026-10-20T08:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/operators:
+    post:
+      tags: [Operator sessions]
+      operationId: registerOperator
+      summary: Зарегистрировать оператора
+      description: |
+        Создаёт учётную запись оператора. Ответ всегда `202 Accepted` и не зависит от
+        того, занят ли адрес: это исключает перечисление зарегистрированных пользователей.
+
+        Пароль должен содержать от 8 до 128 символов, имя — до 100 символов.
+        Ограничение частоты: не более 3 регистраций в минуту с одного IP-адреса.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OperatorRegistrationRequest'
+            example:
+              email: operator@example.com
+              password: change-me-please
+              displayName: Новый оператор
+      responses:
+        '202':
+          description: Заявка принята; результат регистрации намеренно не раскрывается.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OperatorRegistrationResponse'
+              example:
+                status: accepted
+                message: Заявка на регистрацию принята. Если адрес ещё не занят, аккаунт создан.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/InternalServerError'
 
@@ -604,8 +662,8 @@ paths:
             schema:
               $ref: '#/components/schemas/OperatorLoginRequest'
             example:
-              email: anna.petrova@example.com
-              password: correct-horse-battery
+              email: operator@example.com
+              password: change-me-please
       responses:
         '201':
           description: Сессия создана.
@@ -814,6 +872,15 @@ components:
           example:
             code: internal-error
             message: Внутренняя ошибка сервера.
+    PayloadTooLarge:
+      description: Тело запроса превышает допустимый размер.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: payload-too-large
+            message: Тело запроса слишком велико.
 
   schemas:
     Error:
@@ -832,6 +899,7 @@ components:
             - not-found
             - conflict
             - rate-limited
+            - payload-too-large
             - internal-error
           example: validation-error
         message:
@@ -1333,13 +1401,55 @@ components:
           format: email
           maxLength: 254
           description: Рабочая почта оператора.
-          example: anna.petrova@example.com
+          example: operator@example.com
         password:
           type: string
           minLength: 8
           maxLength: 128
           description: Пароль оператора.
-          example: correct-horse-battery
+          example: change-me-please
+
+    OperatorRegistrationRequest:
+      type: object
+      additionalProperties: false
+      description: Данные для регистрации оператора.
+      required: [email, password, displayName]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Рабочая почта оператора.
+          example: operator@example.com
+        password:
+          type: string
+          minLength: 8
+          maxLength: 128
+          description: Пароль от 8 до 128 символов.
+          example: change-me-please
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+          description: Отображаемое имя без управляющих символов.
+          example: Новый оператор
+
+    OperatorRegistrationResponse:
+      type: object
+      additionalProperties: false
+      description: |
+        Нейтральный ответ регистрации. Одинаков для нового и уже занятого адреса,
+        чтобы нельзя было перечислять учётные записи.
+      required: [status, message]
+      properties:
+        status:
+          type: string
+          enum: [accepted]
+          example: accepted
+        message:
+          type: string
+          maxLength: 500
+          example: Заявка на регистрацию принята. Если адрес ещё не занят, аккаунт создан.
 
     OperatorSession:
       type: object

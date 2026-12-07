@@ -93,10 +93,12 @@ public abstract class ApiTestBase : IDisposable
         SendAsync(HttpMethod.Post, "/v1/operator-sessions", body: new { email, password });
 
     protected async Task<OperatorSessionDto> LoginAsync(
-        string email = "anna.petrova@example.com",
-        string password = "correct-horse-battery")
+        string? email = null,
+        string? password = null)
     {
-        using HttpResponseMessage response = await LoginRawAsync(email, password);
+        using HttpResponseMessage response = await LoginRawAsync(
+            email ?? TestSettings.OperatorEmail,
+            password ?? TestSettings.OperatorPassword);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         return await ReadAsync<OperatorSessionDto>(response);
     }

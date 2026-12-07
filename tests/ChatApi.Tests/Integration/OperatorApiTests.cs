@@ -42,8 +42,8 @@ public sealed class OperatorApiTests : ApiTestBase
 
     [Theory]
     [InlineData("anna.petrova@example.com", "wrong-password", HttpStatusCode.Unauthorized)]
-    [InlineData("unknown@example.com", "correct-horse-battery", HttpStatusCode.Unauthorized)]
-    [InlineData("not-an-email", "correct-horse-battery", HttpStatusCode.BadRequest)]
+    [InlineData("unknown@example.com", "wrong-password", HttpStatusCode.Unauthorized)]
+    [InlineData("not-an-email", "wrong-password", HttpStatusCode.BadRequest)]
     [InlineData("anna.petrova@example.com", "short", HttpStatusCode.BadRequest)]
     public async Task Login_InvalidCredentials_ReturnsError(
         string email,

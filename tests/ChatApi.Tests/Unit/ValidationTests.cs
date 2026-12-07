@@ -117,7 +117,7 @@ public sealed class ValidationTests
 
     [Theory]
     [InlineData("12345678")]
-    [InlineData("correct-horse-battery")]
+    [InlineData("sufficiently-long-password")]
     public void Password_AcceptsAllowedLength(string value)
     {
         string actual = Validation.Password(value);
@@ -143,6 +143,37 @@ public sealed class ValidationTests
             () => Validation.Password(new string('a', 129)));
 
         AssertValidation(exception, "password");
+    }
+
+    [Theory]
+    [InlineData("  Анна Петрова  ", "Анна Петрова")]
+    [InlineData("Оператор", "Оператор")]
+    public void DisplayName_TrimsValue(string value, string expected)
+    {
+        string actual = Validation.DisplayName(value);
+
+        Assert.Equal(expected, actual);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("Имя\u0001с управляющим символом")]
+    public void DisplayName_RejectsInvalidValue(string? value)
+    {
+        ApiException exception = Assert.Throws<ApiException>(() => Validation.DisplayName(value));
+
+        AssertValidation(exception, "displayName");
+    }
+
+    [Fact]
+    public void DisplayName_RejectsTooLongValue()
+    {
+        ApiException exception = Assert.Throws<ApiException>(
+            () => Validation.DisplayName(new string('a', 101)));
+
+        AssertValidation(exception, "displayName");
     }
 
     [Theory]

@@ -81,7 +81,7 @@ Docker-упаковка приложений) не выполнялись.
 Добавлены автоматические проверки качества: строгие анализаторы, модульные
 и интеграционные тесты бэкенда, измерение покрытия кода тестами. Покрытие
 по метрике line coverage — не менее 70%. Необязательные задания (порог
-покрытия в сборке, `AGENTS.md`, Canon TDD, тесты фронтенда, e2e) не выполнялись.
+покрытия в сборке, Canon TDD, тесты фронтенда, e2e) не выполнялись.
 
 | Артефакт | Файл | Что внутри |
 | --- | --- | --- |
@@ -128,6 +128,39 @@ SignalR, а чтение списков и сообщений переведен
   открытии чата — только последние `limit`, а не вся история;
 * интеграционные тесты по-прежнему запускают PostgreSQL через Testcontainers.
 
+## Что сделано в лабораторной 6
+
+Добавлены аутентификация и авторизация, секреты вынесены из репозитория,
+закрыты риски OWASP Top 10 и риски разработки с ИИ-агентами.
+
+| Артефакт | Файл | Что внутри |
+| --- | --- | --- |
+| Регистрация оператора | [`src/ChatApi/Application/OperatorRegistrationService.cs`](src/ChatApi/Application/OperatorRegistrationService.cs) | Нейтральный ответ, Argon2id, защита от перечисления пользователей |
+| Вход и выход | [`src/ChatApi/Application/OperatorSessionService.cs`](src/ChatApi/Application/OperatorSessionService.cs) | Единое время ответа, хеш-заглушка, отзыв сессии, журнал событий |
+| Защитные заголовки | [`src/ChatApi/Presentation/SecurityHeadersMiddleware.cs`](src/ChatApi/Presentation/SecurityHeadersMiddleware.cs) | CSP, `nosniff`, запрет встраивания, `no-store` для API |
+| Настройки запуска | [`src/ChatApi/Program.cs`](src/ChatApi/Program.cs) | Без `Server`, лимит тела 64 КБ, условный `X-Forwarded-*` |
+| Секреты | [`.env.example`](.env.example), [`scripts/generate-secrets.ps1`](scripts/generate-secrets.ps1) | Шаблон для разработчика, генерация паролей и ключа JWT |
+| Проверка секретов | [`scripts/check-secrets.ps1`](scripts/check-secrets.ps1) | Сканирование дерева и предупреждение по истории git |
+| Проверка зависимостей | [`scripts/check-dependencies.sh`](scripts/check-dependencies.sh) | `dotnet list package --vulnerable` и `npm audit` |
+| Правила для агентов | [`AGENTS.md`](AGENTS.md) | Запрет секретов в промптах, проверка пакетов и сгенерированного кода |
+| Модель угроз | [`docs/security.md`](docs/security.md) | OWASP Top 10, риски LLM/ASI и принятые меры |
+| CI | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) | Сборка, форматирование, тесты, линтеры, аудит зависимостей, сканер секретов |
+
+Ключевые изменения:
+
+* оператор может зарегистрироваться, войти и выйти; пароль хранится только
+  в виде Argon2id-хеша, а сессия отзывается при выходе;
+* регистрация и вход не позволяют определить, существует ли учётная запись:
+  ответы нейтральны, а время проверки пароля выровнено;
+* база знаний больше не публична: статьи доступны только посетителю или
+  оператору с действующим токеном;
+* пароли БД и seed-оператора приходят из `.env`, ключ JWT — из Docker secret;
+  в `appsettings.json` и compose нет учётных данных по умолчанию;
+* включены строгие заголовки безопасности, лимит тела запроса, отключён
+  заголовок `Server`, а nginx не пишет query string с токеном SignalR в лог;
+* добавлены политика и скрипты для безопасной работы ИИ-агентов с кодом,
+  зависимостями и секретами.
+
 ### Внутренний отчёт по метрикам
 
 FR-27 требует считать метрики из раздела 3.2 PRD и отдавать их внутреннему
@@ -156,9 +189,20 @@ path/to/report.json` задаёт другой файл. В отчёт попа�
 ### 1. Весь стек в Docker
 
 ```bash
-# Из корня репозитория: соберёт образы и поднимет все контейнеры
+# Из корня репозитория: создаёт .env и secrets/jwt-signing-key.pem
+# (Windows)
+./scripts/generate-secrets.ps1
+# (Linux/macOS)
+./scripts/generate-secrets.sh
+
+# Соберёт образы и поднимет все контейнеры
 docker compose up --build
 ```
+
+Скрипт создаёт случайные пароли PostgreSQL и seed-оператора и приватный ключ
+JWT. Без `.env` и файла ключа `docker compose` не запустится: значения по
+умолчанию для секретов намеренно отсутствуют. Шаблон без секретов —
+[`.env.example`](.env.example).
 
 Откройте <http://localhost:8080>: nginx-gateway отдаёт статический фронтенд,
 а запросы `/v1/`, `/hubs/` и `/health` проксирует в бэкенд. Портов, кроме
@@ -187,10 +231,11 @@ docker compose down
 docker compose up -d postgres
 ```
 
-`docker-compose.yml` создаёт базу `support_chat`, пользователя `support_chat`
-с паролем `support_chat` и публикует порт `5432`. Данные хранятся в томе `pgdata`.
-Для PostgreSQL 18 том монтируется в `/var/lib/postgresql` — именно этот каталог
-официальный образ использует как корень кластера.
+`docker-compose.yml` создаёт базу и пользователя из `.env`. Пароль задаётся
+переменной `POSTGRES_PASSWORD` и не имеет значения по умолчанию. Если `.env`
+ещё нет, выполните `scripts/generate-secrets.ps1` (или `.sh`). Данные хранятся
+в томе `pgdata`. Для PostgreSQL 18 том монтируется в `/var/lib/postgresql` —
+именно этот каталог официальный образ использует как корень кластера.
 
 Проверить готовность:
 
@@ -200,8 +245,20 @@ docker compose ps postgres
 
 ### 3. Бэкенд
 
+Строка подключения не хранится в `appsettings.json`. Задайте её переменной
+окружения или через user secrets:
+
 ```bash
 # Из корня репозитория; API будет доступно на http://localhost:5000
+# Пароль возьмите из .env (POSTGRES_PASSWORD).
+ConnectionStrings__SupportChat="Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=<из .env>;Maximum Pool Size=20" \
+  dotnet run --project src/ChatApi/
+```
+
+В PowerShell:
+
+```powershell
+$env:ConnectionStrings__SupportChat = "Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=<из .env>;Maximum Pool Size=20"
 dotnet run --project src/ChatApi/
 ```
 
@@ -210,31 +267,24 @@ dotnet run --project src/ChatApi/
 1. ждёт доступности PostgreSQL (до 20 попыток с интервалом 2 секунды);
 2. проверяет наличие таблицы `support_chat.conversations`;
 3. если схемы нет — выполняет встроенный `docs/data/physical-schema.sql`;
-4. создаёт демо-оператора и пять статей базы знаний (повторно не дублирует);
-5. создаёт ключ подписи JWT в `src/ChatApi/keys/jwt-signing-key.pem`
-   (каталог `keys/` исключён из Git).
+4. создаёт пять статей базы знаний (повторно не дублирует);
+5. создаёт оператора только если задан `Seed__OperatorPassword`; иначе
+   учётную запись можно создать через форму регистрации в консоли;
+6. создаёт ключ подписи JWT в `src/ChatApi/keys/jwt-signing-key.pem`
+   (каталог `keys/` исключён из Git), если не задан `Jwt__KeyPath`.
 
-Повторный запуск не пересоздаёт схему и не дублирует seed-данные.
-
-**Демо-доступ оператора:**
-
-| Поле | Значение |
-| --- | --- |
-| Email | `anna.petrova@example.com` |
-| Пароль | `correct-horse-battery` |
-
-Строка подключения по умолчанию находится в
-[`src/ChatApi/appsettings.json`](src/ChatApi/appsettings.json):
-
-```text
-Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat
-```
-
-Её можно переопределить переменной окружения:
+Пароль seed-оператора в репозитории отсутствует. Для локального запуска его
+можно задать так:
 
 ```bash
-ConnectionStrings__SupportChat="Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat" \
+Seed__OperatorPassword="<придумайте пароль от 8 символов>" \
   dotnet run --project src/ChatApi/
+```
+
+Отдельная команда создаёт ключ JWT для Docker secret:
+
+```bash
+dotnet run --project src/ChatApi/ -- --generate-jwt-key secrets/jwt-signing-key.pem
 ```
 
 ### 4. Фронтенд
@@ -271,8 +321,9 @@ npm run dev
 | `GET` | `/v1/conversations/{id}/messages` | посетитель, оператор | Сообщения, параметр `after` |
 | `POST` | `/v1/conversations/{id}/messages` | посетитель, оператор | Отправить сообщение |
 | `PUT` | `/v1/conversations/{id}/rating` | посетитель | Поставить оценку CSAT |
-| `GET` | `/v1/knowledge-base/articles` | анонимно | Поиск статей по тексту |
-| `GET` | `/v1/knowledge-base/articles/{id}` | анонимно | Полная статья |
+| `GET` | `/v1/knowledge-base/articles` | посетитель, оператор | Поиск статей по тексту |
+| `GET` | `/v1/knowledge-base/articles/{id}` | посетитель, оператор | Полная статья |
+| `POST` | `/v1/operators` | анонимно | Регистрация оператора (нейтральный `202`) |
 | `POST` | `/v1/operator-sessions` | анонимно | Вход оператора |
 | `DELETE` | `/v1/operator-sessions/{id}` | оператор | Выход и отзыв сессии |
 
@@ -285,7 +336,11 @@ npm run dev
 * `Idempotency-Key` (UUID) принимается методами создания диалога и сообщения;
   повтор с тем же телом возвращает сохранённый ответ, с другим телом — `409`;
 * лимиты: 5 новых диалогов в минуту с IP, 20 сообщений в минуту на диалог,
-  10 попыток входа в минуту с IP;
+  10 попыток входа и 3 регистрации в минуту с IP;
+* пароль оператора — от 8 до 128 символов; ответы регистрации и входа не
+  раскрывают, существует ли учётная запись;
+* база знаний, диалоги, сообщения и оценки требуют токен; без токена
+  доступны только создание диалога, регистрация, вход и `/health`;
 * список диалогов постраничный: курсор keyset, без `OFFSET`; ожидающие
   диалоги идут по возрастанию времени создания, остальные — по убыванию
   времени обновления;
@@ -305,7 +360,8 @@ npm run dev
 2. В режиме **Посетитель** отправьте вопрос, например
    «Не приходит код подтверждения на почту».
    Появятся подсказки из базы знаний, а в шапке — статус «Ожидает оператора».
-3. Откройте **Консоль оператора**, войдите демо-учёткой.
+3. Откройте **Консоль оператора**. Если учётной записи ещё нет, нажмите
+   «Создать аккаунт», заполните email, имя и пароль и войдите.
    Диалог виден в очереди с фильтром «В очереди».
 4. Нажмите «Взять в работу», отправьте ответ.
    У посетителя сразу появится ответ оператора — обновление приходит по WebSocket.
@@ -322,16 +378,21 @@ npm run dev
 ```text
 ├── API.yaml                 # OpenAPI 3.1: описание API
 ├── PRD.md                   # продуктовая спецификация
+├── AGENTS.md                # правила безопасной работы ИИ-агентов
+├── .env.example             # шаблон переменных окружения без секретов
 ├── docker-compose.yml       # полный стек: PostgreSQL, backend, frontend, gateway
 ├── .dockerignore            # исключения для контекста сборки
 ├── redocly.yaml             # настройки линтера OpenAPI
 ├── Chat.slnx                # solution для C#
+├── .github/
+│   └── workflows/ci.yml     # сборка, тесты, линтеры, аудит и сканер секретов
 ├── .config/
 │   └── dotnet-tools.json    # инструменты покрытия (dotnet-coverage, reportgenerator)
 ├── deploy/
 │   └── nginx/gateway.conf   # единая точка входа и маршрутизация на порту 8080
 ├── docs/                    # архитектурная документация
 │   ├── README.md            # индекс документации и ключевые решения
+│   ├── security.md          # OWASP Top 10, риски LLM/ASI и меры защиты
 │   ├── c4/                  # C4-диаграммы и sequence-диаграммы
 │   ├── data/                # логическая и физическая схемы БД
 │   ├── adr/                 # архитектурные решения
@@ -345,11 +406,14 @@ npm run dev
 │       ├── Application/     # сценарии, JWT, Argon2id, лимиты, обслуживание
 │       ├── Presentation/    # DTO, endpoints, ChatHub, middleware ошибок
 │       ├── Serialization/   # настройки JSON и формат дат
-│       └── appsettings.json # строка подключения, JWT, seed
+│       └── appsettings.json # несекретные настройки (без строки подключения)
 ├── tests/
 │   ├── ChatApi.Tests/       # xUnit: модульные и интеграционные тесты
 │   └── tests.runsettings    # настройки Coverlet для отчёта о покрытии
 ├── scripts/
+│   ├── generate-secrets.ps1 # .env и ключ JWT для локального запуска
+│   ├── check-secrets.sh     # сканирование секретов в дереве и истории
+│   ├── check-dependencies.sh # уязвимые зависимости .NET и npm
 │   ├── load_simulation.py   # асинхронная симуляция нагрузки
 │   ├── requirements.txt     # зависимости скрипта нагрузки (aiohttp)
 │   └── run-tests-with-coverage.ps1 # тесты и HTML-отчёт о покрытии
@@ -372,7 +436,8 @@ python -m pip install -r scripts/requirements.txt
 # 40 посетителей и 2 оператора в течение 10 минут
 python scripts/load_simulation.py \
   --base-url http://localhost:8080 \
-  --users 40 --interval 4 --duration 600 --operators 2
+  --users 40 --interval 4 --duration 600 --operators 2 \
+  --operator-password "<пароль оператора>"
 ```
 
 Скрипт асинхронный: посетители создают диалоги, переписываются и читают
@@ -409,9 +474,22 @@ npm run build         # проверка типов (tsc) и production-сбор
 Docker недоступен, укажите строку подключения к существующей базе:
 
 ```powershell
-$env:TEST_POSTGRES_CONNECTION="Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat"
+$env:TEST_POSTGRES_CONNECTION="Host=localhost;Port=5432;Database=support_chat;Username=support_chat;Password=<из .env>"
 dotnet test
 ```
+
+Дополнительные проверки безопасности:
+
+```bash
+# Секреты в текущем дереве; история git проверяется с предупреждением
+bash scripts/check-secrets.sh
+
+# Уязвимые зависимости .NET и npm
+bash scripts/check-dependencies.sh
+```
+
+Обе проверки встроены в GitHub Actions вместе со сборкой, форматированием,
+тестами и линтерами (см. [`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ### HTML-отчёт о покрытии кода тестами
 
@@ -447,9 +525,9 @@ npx @redocly/cli lint API.yaml
   потребует общего хранилища и backplane для SignalR.
 * Обновления доставляются по WebSocket через SignalR; периодического polling
   в клиентах больше нет.
-* Бэкенд доверяет заголовкам `X-Forwarded-*` от любого прокси, потому что
-  порт наружу публикует только nginx из той же сети compose. При публикации
-  бэкенда напрямую список доверенных прокси нужно ограничить.
+* Бэкенд доверяет заголовкам `X-Forwarded-*` только при
+  `ReverseProxy__Enabled=true` (так настроен compose). При прямом запуске без
+  прокси заголовки игнорируются, чтобы клиент не мог подменить IP и обойти лимиты.
 * Нет загрузки файлов, интеграции с внешней базой знаний и отправки email.
 * Необязательные задания лабораторной 3 (feature request, журнал действий
   пользователя) не выполнялись; Docker-упаковка и маршрутизация выполнены

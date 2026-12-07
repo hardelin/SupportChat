@@ -77,6 +77,20 @@ public static class Validation
         return password;
     }
 
+    public static string DisplayName(string? value)
+    {
+        string name = RequiredText(value, "displayName", 100);
+        foreach (char character in name)
+        {
+            if (char.IsControl(character))
+            {
+                throw ApiException.Validation("displayName", "Имя не должно содержать управляющих символов.");
+            }
+        }
+
+        return name;
+    }
+
     public static short Score(int? value)
     {
         if (value is null or < 1 or > 5)

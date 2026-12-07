@@ -8,6 +8,7 @@ import {
   login,
   logout,
   newIdempotencyKey,
+  registerOperator,
   sendMessage,
   updateConversation,
   type Conversation,
@@ -149,10 +150,14 @@ function isAuthError(error: unknown): boolean {
 
 export function OperatorConsole() {
   const [session, setSession] = useState<OperatorSessionState | null>(() => loadSession())
-  const [email, setEmail] = useState('anna.petrova@example.com')
-  const [password, setPassword] = useState('correct-horse-battery')
+  const [mode, setMode] = useState<'login' | 'register'>('login')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [displayName, setDisplayName] = useState('')
   const [loggingIn, setLoggingIn] = useState(false)
+  const [registering, setRegistering] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
+  const [registrationNotice, setRegistrationNotice] = useState<string | null>(null)
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
   const [assignedToMe, setAssignedToMe] = useState(false)
@@ -451,6 +456,28 @@ export function OperatorConsole() {
     }
   }
 
+  async function handleRegister(event: FormEvent) {
+    event.preventDefault()
+    setRegistering(true)
+    setLoginError(null)
+    setRegistrationNotice(null)
+    try {
+      const result = await registerOperator({
+        email: email.trim(),
+        password,
+        displayName: displayName.trim(),
+      })
+      setRegistrationNotice(result.message)
+      setMode('login')
+      setPassword('')
+      setDisplayName('')
+    } catch (caught) {
+      setLoginError(errorMessage(caught))
+    } finally {
+      setRegistering(false)
+    }
+  }
+
   async function handleLogout() {
     if (!session) {
       return
@@ -585,11 +612,39 @@ export function OperatorConsole() {
   }
 
   if (!session) {
+    const isRegister = mode === 'register'
     return (
       <section className="login-screen">
-        <form className="login-card" onSubmit={(event) => void handleLogin(event)}>
+        <form
+          className="login-card"
+          onSubmit={(event) => {
+            if (isRegister) {
+              void handleRegister(event)
+            } else {
+              void handleLogin(event)
+            }
+          }}
+        >
           <h1>Консоль оператора</h1>
-          <p className="chat-hint">Войдите, чтобы отвечать на обращения посетителей.</p>
+          <p className="chat-hint">
+            {isRegister
+              ? 'Создайте учётную запись, чтобы отвечать на обращения посетителей.'
+              : 'Войдите, чтобы отвечать на обращения посетителей.'}
+          </p>
+
+          {isRegister && (
+            <label className="field">
+              <span>Имя</span>
+              <input
+                type="text"
+                value={displayName}
+                autoComplete="name"
+                required
+                maxLength={100}
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </label>
+          )}
 
           <label className="field">
             <span>Электронная почта</span>
@@ -607,7 +662,7 @@ export function OperatorConsole() {
             <input
               type="password"
               value={password}
-              autoComplete="current-password"
+              autoComplete={isRegister ? 'new-password' : 'current-password'}
               required
               minLength={8}
               maxLength={128}
@@ -616,14 +671,29 @@ export function OperatorConsole() {
           </label>
 
           {loginError && <p className="form-error">{loginError}</p>}
+          {registrationNotice && <p className="demo-hint">{registrationNotice}</p>}
 
-          <button type="submit" className="primary-button" disabled={loggingIn}>
-            {loggingIn ? 'Вхожу…' : 'Войти'}
+          <button type="submit" className="primary-button" disabled={loggingIn || registering}>
+            {isRegister
+              ? registering
+                ? 'Регистрирую…'
+                : 'Зарегистрироваться'
+              : loggingIn
+                ? 'Вхожу…'
+                : 'Войти'}
           </button>
 
-          <p className="demo-hint">
-            Демо-доступ: <code>anna.petrova@example.com</code> / <code>correct-horse-battery</code>
-          </p>
+          <button
+            type="button"
+            className="link-button muted"
+            onClick={() => {
+              setMode(isRegister ? 'login' : 'register')
+              setLoginError(null)
+              setRegistrationNotice(null)
+            }}
+          >
+            {isRegister ? 'У меня уже есть аккаунт' : 'Создать аккаунт'}
+          </button>
         </form>
       </section>
     )

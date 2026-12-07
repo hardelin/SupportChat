@@ -257,13 +257,33 @@ export function putRating(
   })
 }
 
-export function searchArticles(query: string, limit = 3): Promise<ArticleList> {
+export function searchArticles(query: string, token: string, limit = 3): Promise<ArticleList> {
   const params = new URLSearchParams({ query, limit: String(limit) })
-  return request<ArticleList>(`/v1/knowledge-base/articles?${params.toString()}`)
+  return request<ArticleList>(`/v1/knowledge-base/articles?${params.toString()}`, { token })
 }
 
-export function getArticle(articleId: string): Promise<KnowledgeArticle> {
-  return request<KnowledgeArticle>(`/v1/knowledge-base/articles/${articleId}`)
+export function getArticle(articleId: string, token: string): Promise<KnowledgeArticle> {
+  return request<KnowledgeArticle>(`/v1/knowledge-base/articles/${articleId}`, { token })
+}
+
+export interface OperatorRegistration {
+  email: string
+  password: string
+  displayName: string
+}
+
+export interface OperatorRegistrationResult {
+  status: string
+  message: string
+}
+
+export function registerOperator(
+  registration: OperatorRegistration,
+): Promise<OperatorRegistrationResult> {
+  return request<OperatorRegistrationResult>('/v1/operators', {
+    method: 'POST',
+    body: registration,
+  })
 }
 
 export function login(email: string, password: string): Promise<OperatorSession> {

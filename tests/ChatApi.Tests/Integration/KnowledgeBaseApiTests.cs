@@ -19,8 +19,10 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     [Fact]
     public async Task SearchArticles_ReturnsPublishedSeededArticles()
     {
+        OperatorSessionDto session = await LoginAsync();
         using HttpResponseMessage response = await GetAsync(
-            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("пароль"));
+            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("пароль"),
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.OK);
         ArticleListDto articles = await ReadAsync<ArticleListDto>(response);
@@ -37,8 +39,10 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     [Fact]
     public async Task SearchArticles_RespectsLimit()
     {
+        OperatorSessionDto session = await LoginAsync();
         using HttpResponseMessage response = await GetAsync(
-            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("код") + "&limit=1");
+            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("код") + "&limit=1",
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.OK);
         ArticleListDto articles = await ReadAsync<ArticleListDto>(response);
@@ -48,8 +52,10 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     [Fact]
     public async Task SearchArticles_WithoutMatches_ReturnsEmptyList()
     {
+        OperatorSessionDto session = await LoginAsync();
         using HttpResponseMessage response = await GetAsync(
-            "/v1/knowledge-base/articles?query=zzzzzzzz");
+            "/v1/knowledge-base/articles?query=zzzzzzzz",
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.OK);
         ArticleListDto articles = await ReadAsync<ArticleListDto>(response);
@@ -62,7 +68,10 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
         string queryString,
         string expectedField)
     {
-        using HttpResponseMessage response = await GetAsync("/v1/knowledge-base/articles" + queryString);
+        OperatorSessionDto session = await LoginAsync();
+        using HttpResponseMessage response = await GetAsync(
+            "/v1/knowledge-base/articles" + queryString,
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.BadRequest);
         ErrorDto error = await ReadErrorAsync(response);
@@ -73,13 +82,16 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     [Fact]
     public async Task GetArticle_ReturnsMarkdownBody()
     {
+        OperatorSessionDto session = await LoginAsync();
         using HttpResponseMessage searchResponse = await GetAsync(
-            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("пароль"));
+            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("пароль"),
+            session.Token);
         ArticleListDto articles = await ReadAsync<ArticleListDto>(searchResponse);
         ArticleSummaryDto summary = Assert.Single(articles.Items.Take(1));
 
         using HttpResponseMessage response = await GetAsync(
-            $"/v1/knowledge-base/articles/{summary.Id:D}");
+            $"/v1/knowledge-base/articles/{summary.Id:D}",
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.OK);
         ArticleDto article = await ReadAsync<ArticleDto>(response);
@@ -92,10 +104,27 @@ public sealed class KnowledgeBaseApiTests : ApiTestBase
     [Fact]
     public async Task GetArticle_UnknownId_ReturnsNotFound()
     {
+        OperatorSessionDto session = await LoginAsync();
         using HttpResponseMessage response = await GetAsync(
-            $"/v1/knowledge-base/articles/{Guid.NewGuid():D}");
+            $"/v1/knowledge-base/articles/{Guid.NewGuid():D}",
+            session.Token);
 
         AssertStatus(response, HttpStatusCode.NotFound);
         Assert.Equal("not-found", (await ReadErrorAsync(response)).Code);
+    }
+
+    [Fact]
+    public async Task KnowledgeBase_WithoutToken_ReturnsUnauthorized()
+    {
+        using (HttpResponseMessage response = await GetAsync(
+            "/v1/knowledge-base/articles?query=" + Uri.EscapeDataString("пароль")))
+        {
+            AssertStatus(response, HttpStatusCode.Unauthorized);
+            Assert.Equal("unauthorized", (await ReadErrorAsync(response)).Code);
+        }
+
+        using HttpResponseMessage articleResponse = await GetAsync(
+            $"/v1/knowledge-base/articles/{Guid.NewGuid():D}");
+        AssertStatus(articleResponse, HttpStatusCode.Unauthorized);
     }
 }

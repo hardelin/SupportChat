@@ -13,6 +13,7 @@ public static class ChatEndpoints
     private const int ConversationsPerMinute = 5;
     private const int MessagesPerMinute = 20;
     private const int LoginsPerMinute = 10;
+    private const int RegistrationsPerMinute = 3;
 
     public static IEndpointRouteBuilder MapChatEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -25,6 +26,7 @@ public static class ChatEndpoints
         endpoints.MapPut("/v1/conversations/{conversationId:guid}/rating", PutRatingAsync);
         endpoints.MapGet("/v1/knowledge-base/articles", SearchArticlesAsync);
         endpoints.MapGet("/v1/knowledge-base/articles/{articleId:guid}", GetArticleAsync);
+        endpoints.MapPost("/v1/operators", RegisterOperatorAsync);
         endpoints.MapPost("/v1/operator-sessions", CreateOperatorSessionAsync);
         endpoints.MapDelete("/v1/operator-sessions/{sessionId:guid}", DeleteOperatorSessionAsync);
         endpoints.MapFallback(() => Results.Json(
@@ -220,9 +222,11 @@ public static class ChatEndpoints
 
     private static async Task<IResult> SearchArticlesAsync(
         HttpContext http,
+        RequestAuthenticator authenticator,
         KnowledgeBaseService knowledgeBase,
         CancellationToken cancellationToken)
     {
+        _ = await authenticator.RequireActorAsync(http, cancellationToken);
         string query = http.Request.Query["query"].ToString();
         int limit = ParseLimit(http, "limit", 3, 1, 10);
         IReadOnlyList<KnowledgeArticleSummary> found = await knowledgeBase.SearchAsync(query, limit, cancellationToken);
@@ -231,11 +235,44 @@ public static class ChatEndpoints
 
     private static async Task<IResult> GetArticleAsync(
         Guid articleId,
+        HttpContext http,
+        RequestAuthenticator authenticator,
         KnowledgeBaseService knowledgeBase,
         CancellationToken cancellationToken)
     {
+        _ = await authenticator.RequireActorAsync(http, cancellationToken);
         KnowledgeArticle article = await knowledgeBase.GetAsync(articleId, cancellationToken);
         return Results.Ok(article.ToResponse());
+    }
+
+    private static async Task<IResult> RegisterOperatorAsync(
+        OperatorRegistrationRequest request,
+        HttpContext http,
+        OperatorRegistrationService registrations,
+        RateLimiter rateLimiter,
+        CancellationToken cancellationToken)
+    {
+        if (!rateLimiter.TryAcquire(
+            $"registration:{ClientIp(http)}",
+            RegistrationsPerMinute,
+            TimeSpan.FromMinutes(1),
+            out int retryAfterSeconds))
+        {
+            throw ApiException.RateLimited(retryAfterSeconds);
+        }
+
+        await registrations.RegisterAsync(
+            request.Email,
+            request.Password,
+            request.DisplayName,
+            ClientIp(http),
+            cancellationToken);
+
+        // Ответ одинаков для нового и уже занятого адреса: регистрация не должна
+        // позволять перечислять существующих пользователей.
+        return Results.Accepted(value: new OperatorRegistrationResponse(
+            "accepted",
+            "Заявка на регистрацию принята. Если адрес ещё не занят, аккаунт создан."));
     }
 
     private static async Task<IResult> CreateOperatorSessionAsync(
@@ -254,7 +291,11 @@ public static class ChatEndpoints
             throw ApiException.RateLimited(retryAfterSeconds);
         }
 
-        OperatorSessionResult session = await sessions.LoginAsync(request.Email, request.Password, cancellationToken);
+        OperatorSessionResult session = await sessions.LoginAsync(
+            request.Email,
+            request.Password,
+            ClientIp(http),
+            cancellationToken);
         return Results.Created($"/v1/operator-sessions/{session.SessionId}", session.ToResponse());
     }
 

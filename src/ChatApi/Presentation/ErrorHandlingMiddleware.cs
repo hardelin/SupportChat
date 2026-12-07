@@ -14,6 +14,19 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         try
         {
             await next(context);
+            int statusCode = context.Response.StatusCode;
+            if (statusCode is StatusCodes.Status401Unauthorized
+                or StatusCodes.Status403Forbidden
+                or StatusCodes.Status429TooManyRequests)
+            {
+                logger.LogWarning(
+                    "Security event: request {Method} {Path} rejected with {StatusCode} from {ClientIp}.",
+                    context.Request.Method,
+                    context.Request.Path,
+                    statusCode,
+                    context.Connection.RemoteIpAddress);
+            }
+
             if (!context.Response.HasStarted
                 && context.Response.StatusCode == StatusCodes.Status400BadRequest
                 && context.Response.ContentLength is null or 0)
@@ -35,6 +48,18 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         }
         catch (BadHttpRequestException exception)
         {
+            if (exception.StatusCode == StatusCodes.Status413PayloadTooLarge)
+            {
+                await WriteErrorAsync(
+                    context,
+                    StatusCodes.Status413PayloadTooLarge,
+                    "payload-too-large",
+                    "Тело запроса слишком велико.",
+                    null,
+                    null);
+                return;
+            }
+
             logger.LogDebug(exception, "Некорректный HTTP-запрос.");
             await WriteErrorAsync(
                 context,
@@ -70,7 +95,7 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         }
     }
 
-    private static async Task WriteErrorAsync(
+    private async Task WriteErrorAsync(
         HttpContext context,
         int statusCode,
         string code,
@@ -81,6 +106,20 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
         if (context.Response.HasStarted)
         {
             return;
+        }
+
+        if (statusCode is StatusCodes.Status401Unauthorized
+            or StatusCodes.Status403Forbidden
+            or StatusCodes.Status429TooManyRequests)
+        {
+            // Неуспешная аутентификация, отказ в доступе и срабатывание лимита —
+            // события безопасности, по которым нужен журнал для разбора инцидентов.
+            logger.LogWarning(
+                "Security event: request {Method} {Path} rejected with {StatusCode} from {ClientIp}.",
+                context.Request.Method,
+                context.Request.Path,
+                statusCode,
+                context.Connection.RemoteIpAddress);
         }
 
         context.Response.Clear();

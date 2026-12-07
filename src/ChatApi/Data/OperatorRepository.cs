@@ -34,6 +34,25 @@ public sealed class OperatorRepository
             : null;
     }
 
+    public async Task<bool> CreateAsync(
+        NpgsqlConnection connection,
+        string email,
+        string passwordHash,
+        string displayName,
+        CancellationToken cancellationToken)
+    {
+        const string sql = """
+            INSERT INTO support_chat.operators (email, password_hash, display_name)
+            VALUES (@email, @password_hash, @display_name)
+            ON CONFLICT (email) DO NOTHING
+            """;
+        await using NpgsqlCommand command = new(sql, connection);
+        command.Parameters.AddWithValue("email", email);
+        command.Parameters.AddWithValue("password_hash", passwordHash);
+        command.Parameters.AddWithValue("display_name", displayName);
+        return await command.ExecuteNonQueryAsync(cancellationToken) > 0;
+    }
+
     public async Task<ActiveOperatorSession?> FindActiveSessionAsync(
         NpgsqlConnection connection,
         Guid sessionId,

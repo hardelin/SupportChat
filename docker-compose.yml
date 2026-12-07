@@ -1,14 +1,19 @@
 name: support-chat
 
+# Пароли и ключ подписи не хранятся в репозитории. Перед первым запуском
+# выполните scripts/generate-secrets.ps1 (или .sh): он создаст .env и
+# secrets/jwt-signing-key.pem. Значения по умолчанию заданы только для
+# неконфиденциальных параметров.
+
 services:
   postgres:
     image: postgres:18-alpine
     container_name: support-chat-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: support_chat
-      POSTGRES_USER: support_chat
-      POSTGRES_PASSWORD: support_chat
+      POSTGRES_DB: ${POSTGRES_DB:-support_chat}
+      POSTGRES_USER: ${POSTGRES_USER:-support_chat}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
     # Низкие лимиты соединений и памяти: сервер должен укладываться
     # в общий бюджет 1 ГБ вместе с остальными контейнерами.
     command:
@@ -30,7 +35,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U support_chat -d support_chat"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-support_chat} -d ${POSTGRES_DB:-support_chat}"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -60,13 +65,23 @@ services:
       ASPNETCORE_URLS: http://+:8080
       # Пул не должен исчерпывать max_connections Postgres.
       ConnectionStrings__SupportChat: >-
-        Host=postgres;Port=5432;Database=support_chat;Username=support_chat;Password=support_chat;Maximum Pool Size=10;Minimum Pool Size=2;Timeout=15;Command Timeout=30
-      Jwt__KeyPath: /app/keys/jwt-signing-key.pem
+        Host=postgres;Port=5432;Database=${POSTGRES_DB:-support_chat};Username=${POSTGRES_USER:-support_chat};Password=${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env};Maximum Pool Size=10;Minimum Pool Size=2;Timeout=15;Command Timeout=30
+      # Ключ подписи JWT приходит из Docker secret, а не из образа.
+      Jwt__KeyPath: /run/secrets/jwt_signing_key
+      # Демо-оператор создаётся только при явно заданном пароле.
+      Seed__OperatorEmail: ${OPERATOR_SEED_EMAIL:-}
+      Seed__OperatorPassword: ${OPERATOR_SEED_PASSWORD:-}
+      Seed__OperatorDisplayName: ${OPERATOR_SEED_DISPLAY_NAME:-}
+      # За прокси доверяем X-Forwarded-* только при явно включённом режиме.
+      ReverseProxy__Enabled: "true"
+      AllowedHosts: ${ALLOWED_HOSTS:-localhost;127.0.0.1;backend}
       Database__StartupAttempts: "30"
       DOTNET_gcServer: "0"
     depends_on:
       postgres:
         condition: service_healthy
+    secrets:
+      - jwt_signing_key
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 10s
@@ -145,6 +160,11 @@ services:
       options:
         max-size: "10m"
         max-file: "2"
+
+secrets:
+  jwt_signing_key:
+    # Файл создаёт scripts/generate-secrets.*; в git он не попадает.
+    file: ${JWT_KEY_FILE:-./secrets/jwt-signing-key.pem}
 
 volumes:
   pgdata:

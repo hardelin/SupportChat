@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+
 using ChatApi.Application;
 using ChatApi.Data;
 using ChatApi.Presentation;
@@ -7,21 +9,56 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 using Npgsql;
 
+// Генерация ключа подписи JWT для Docker secret. Выполняется до создания
+// приложения, поэтому не требует базы данных и остальных настроек.
+if (args.Length == 2
+    && string.Equals(args[0], "--generate-jwt-key", StringComparison.Ordinal)
+    && !string.IsNullOrWhiteSpace(args[1]))
+{
+    string keyPath = Path.GetFullPath(args[1]);
+    string? keyDirectory = Path.GetDirectoryName(keyPath);
+    if (!string.IsNullOrEmpty(keyDirectory))
+    {
+        Directory.CreateDirectory(keyDirectory);
+    }
+
+    using RSA rsa = RSA.Create(2048);
+    await File.WriteAllTextAsync(keyPath, rsa.ExportRSAPrivateKeyPem());
+    Console.WriteLine($"Ключ подписи JWT создан: {keyPath}");
+    return;
+}
+
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Services.ConfigureHttpJsonOptions(options => ApiJson.Configure(options.SerializerOptions));
 
-// Бэкенд опубликован только внутри сети compose, перед ним стоит nginx.
-// Доверяем X-Forwarded-* от прокси, чтобы лимиты и логи видели адрес клиента.
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
+// Сервер не должен раскрывать свою версию и уметь принимать бесконечно большие
+// тела запросов: все сценарии API укладываются в 64 КБ.
+builder.WebHost.ConfigureKestrel(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
+    options.AddServerHeader = false;
+    options.Limits.MaxRequestBodySize = 64 * 1024;
 });
 
+// Бэкенд опубликован только внутри сети compose, перед ним стоит nginx.
+// Доверяем X-Forwarded-* от прокси, чтобы лимиты и логи видели адрес клиента.
+// В тестах и при прямом запуске заголовки не используются: клиент может
+// подставить любой адрес, а это обошло бы ограничения по IP.
+bool reverseProxyEnabled = builder.Configuration.GetValue("ReverseProxy:Enabled", false);
+if (reverseProxyEnabled)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
+
 string connectionString = builder.Configuration.GetConnectionString("SupportChat")
-    ?? throw new InvalidOperationException("Не задана строка подключения SupportChat.");
+    ?? throw new InvalidOperationException(
+        "Не задана строка подключения SupportChat. Задайте переменную окружения " +
+        "ConnectionStrings__SupportChat или user secrets (см. .env.example).");
 builder.Services.AddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
 builder.Services.AddSingleton<Database>();
 
@@ -41,6 +78,7 @@ builder.Services.AddSingleton<RequestAuthenticator>();
 builder.Services.AddSingleton<IChatEvents, SignalRChatEvents>();
 builder.Services.AddSingleton<ChatService>();
 builder.Services.AddSingleton<OperatorSessionService>();
+builder.Services.AddSingleton<OperatorRegistrationService>();
 builder.Services.AddSingleton<KnowledgeBaseService>();
 builder.Services.AddSingleton<IdempotencyService>();
 builder.Services.AddSingleton<AnalyticsService>();
@@ -58,7 +96,13 @@ if (metricsReportRequested)
 
 WebApplication app = builder.Build();
 
-app.UseForwardedHeaders();
+if (reverseProxyEnabled)
+{
+    app.UseForwardedHeaders();
+}
+
+// Заголовки добавляются через OnStarting, поэтому попадают и в ответы об ошибках.
+app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UseMiddleware<ErrorHandlingMiddleware>();
 app.MapChatEndpoints();
 app.MapHealthEndpoints();

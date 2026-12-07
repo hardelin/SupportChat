@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: ["*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # История нужна сканеру секретов.
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore Chat.slnx
+
+      - name: Build
+        run: dotnet build Chat.slnx -c Release --no-restore -warnaserror
+
+      - name: Formatting
+        run: dotnet format Chat.slnx --verify-no-changes --no-restore
+
+      - name: Tests with coverage
+        run: >
+          dotnet test Chat.slnx -c Release --no-build
+          --settings tests/tests.runsettings
+          --collect "XPlat Code Coverage"
+          --results-directory tests/coverage
+
+      - name: Coverage summary
+        run: |
+          dotnet tool restore
+          dotnet tool run reportgenerator \
+            "-reports:tests/coverage/**/coverage.cobertura.xml" \
+            "-targetdir:tests/coverage-report" \
+            "-reporttypes:TextSummary"
+          cat tests/coverage-report/Summary.txt
+
+      - name: Upload coverage
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: tests/coverage-report
+
+      - name: Secrets scan
+        run: bash scripts/check-secrets.sh
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Formatting
+        run: npm run format:check
+
+      - name: Build
+        run: npm run build
+
+      - name: Dependency audit
+        run: npm audit --audit-level=high
+
+  dependencies:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Restore
+        run: dotnet restore Chat.slnx
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Check vulnerable dependencies
+        run: bash scripts/check-dependencies.sh

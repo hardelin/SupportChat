@@ -70,6 +70,12 @@ yarn-error.log*
 # JWT signing key generated at runtime
 keys/
 
+# Секреты локального запуска и Docker secrets
+.env
+.env.*
+!.env.example
+secrets/
+
 # Данные о покрытии кода тестами
 tests/coverage/
 tests/coverage-report/

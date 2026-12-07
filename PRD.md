@@ -535,7 +535,7 @@
   его в монотонный `messageNo`) и `limit` (1–100, по умолчанию 50).
 * Поиск по базе знаний возвращает один список (не более 10 статей), без пагинации.
 * Ошибки — объект `Error` с кодами `validation-error`, `unauthorized`, `forbidden`,
-  `not-found`, `conflict`, `rate-limited`, `internal-error`.
+  `not-found`, `conflict`, `rate-limited`, `payload-too-large`, `internal-error`.
 * `PATCH` и `PUT` идемпотентны.
 * Для `POST` создания диалога и сообщения поддерживается необязательный заголовок
   `Idempotency-Key`.
@@ -544,12 +544,17 @@
 
 | Роль | Методы |
 | --- | --- |
-| Без токена | `POST /v1/conversations`, `GET /v1/knowledge-base/articles`, `GET /v1/knowledge-base/articles/{article-id}`, `POST /v1/operator-sessions` |
-| Посетитель (`visitorToken`) | `GET` и `PATCH` своего диалога, `GET` и `POST` сообщений своего диалога, `PUT` оценки |
-| Оператор (`operatorToken`) | `GET /v1/conversations`, `GET` и `PATCH` любого диалога, `GET` и `POST` сообщений, `DELETE /v1/operator-sessions/{session-id}` |
+| Без токена | `POST /v1/conversations`, `POST /v1/operators`, `POST /v1/operator-sessions`, `GET /health` |
+| Посетитель (`visitorToken`) | `GET` и `PATCH` своего диалога, `GET` и `POST` сообщений своего диалога, `PUT` оценки, `GET` базы знаний |
+| Оператор (`operatorToken`) | `GET /v1/conversations`, `GET` и `PATCH` любого диалога, `GET` и `POST` сообщений, `GET` базы знаний, `DELETE /v1/operator-sessions/{session-id}` |
 
 Посетитель, обращающийся к чужому диалогу, получает `403`.
 Оператор не может поставить оценку (`403`).
+База знаний требует действующий токен посетителя или оператора.
+
+Регистрация оператора (`POST /v1/operators`) всегда возвращает `202 Accepted`
+с нейтральным телом: по ответу нельзя определить, занят ли email. Ошибка входа
+также не раскрывает, существует ли учётная запись.
 
 ### 10.3 Методы
 
@@ -562,8 +567,9 @@
 | `GET` | `/v1/conversations/{conversation-id}/messages` | Посетитель, оператор | Сообщения диалога |
 | `POST` | `/v1/conversations/{conversation-id}/messages` | Посетитель, оператор | Отправить сообщение |
 | `PUT` | `/v1/conversations/{conversation-id}/rating` | Посетитель | Поставить или изменить оценку |
-| `GET` | `/v1/knowledge-base/articles` | Все | Найти статьи |
-| `GET` | `/v1/knowledge-base/articles/{article-id}` | Все | Получить статью |
+| `GET` | `/v1/knowledge-base/articles` | Посетитель, оператор | Найти статьи |
+| `GET` | `/v1/knowledge-base/articles/{article-id}` | Посетитель, оператор | Получить статью |
+| `POST` | `/v1/operators` | Все | Зарегистрировать оператора |
 | `POST` | `/v1/operator-sessions` | Все | Войти оператору |
 | `DELETE` | `/v1/operator-sessions/{session-id}` | Оператор | Выйти из консоли |
 
@@ -573,12 +579,14 @@
 | --- | --- |
 | `200 OK` | Успешное чтение или изменение |
 | `201 Created` | Созданы диалог, сообщение или сессия |
+| `202 Accepted` | Заявка на регистрацию оператора принята (ответ нейтрален) |
 | `204 No Content` | Сессия завершена |
 | `400 Bad Request` | Ошибка валидации (`validation-error`) |
 | `401 Unauthorized` | Токен отсутствует, истёк или неверен; неверный пароль |
 | `403 Forbidden` | Нет прав на действие или чужой ресурс |
 | `404 Not Found` | Диалог, статья или сессия не найдены |
 | `409 Conflict` | Действие противоречит состоянию диалога |
+| `413 Payload Too Large` | Тело запроса больше 64 КБ (`payload-too-large`) |
 | `429 Too Many Requests` | Превышен лимит запросов |
 | `500 Internal Server Error` | Внутренняя ошибка |
 
