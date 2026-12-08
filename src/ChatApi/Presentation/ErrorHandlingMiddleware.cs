@@ -13,6 +13,22 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
     {
         try
         {
+            // Минимальные API отбрасывают запрос с неподдерживаемым Content-Type
+            // ещё на маршрутизации: endpoint не совпадает по AcceptsMetadata,
+            // и запрос уходит в fallback с 404. Поэтому Content-Type проверяется
+            // до вызова маршрутизации, чтобы вернуть корректный 415.
+            if (HasUnsupportedContentType(context.Request))
+            {
+                await WriteErrorAsync(
+                    context,
+                    StatusCodes.Status415UnsupportedMediaType,
+                    "unsupported-media-type",
+                    "Ожидается Content-Type application/json.",
+                    null,
+                    null);
+                return;
+            }
+
             await next(context);
             int statusCode = context.Response.StatusCode;
             if (statusCode is StatusCodes.Status401Unauthorized
@@ -29,20 +45,15 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
 
             if (!context.Response.HasStarted
                 && context.Response.ContentLength is null or 0
-                && (context.Response.StatusCode is StatusCodes.Status400BadRequest
-                    or StatusCodes.Status415UnsupportedMediaType))
+                && context.Response.StatusCode == StatusCodes.Status400BadRequest)
             {
-                // Минимальные API сами возвращают пустой 400/415 при ошибке
-                // привязки тела запроса — приводим ответ к единому формату Error.
-                bool unsupportedMediaType =
-                    context.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType;
+                // Минимальные API сами возвращают пустой 400 при ошибке привязки
+                // тела запроса — приводим ответ к единому формату Error.
                 await WriteErrorAsync(
                     context,
-                    context.Response.StatusCode,
-                    unsupportedMediaType ? "unsupported-media-type" : "validation-error",
-                    unsupportedMediaType
-                        ? "Ожидается Content-Type application/json."
-                        : "Некорректное тело запроса.",
+                    400,
+                    "validation-error",
+                    "Некорректное тело запроса.",
                     null,
                     null);
             }
@@ -99,6 +110,15 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
                 null);
         }
     }
+
+    // Тело JSON ожидают только методы записи API. Запрос без тела (например,
+    // POST без Content-Length) не считается ошибкой Content-Type и доходит
+    // до обработчика, который вернёт ошибку валидации.
+    private static bool HasUnsupportedContentType(HttpRequest request) =>
+        request.Method is "POST" or "PUT" or "PATCH"
+        && request.Path.StartsWithSegments("/v1")
+        && (request.ContentLength is > 0 || request.Headers.TransferEncoding.Count > 0)
+        && !request.HasJsonContentType();
 
     private async Task WriteErrorAsync(
         HttpContext context,
