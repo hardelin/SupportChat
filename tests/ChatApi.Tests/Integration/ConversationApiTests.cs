@@ -315,6 +315,34 @@ public sealed class ConversationApiTests : ApiTestBase
     }
 
     [Fact]
+    public async Task MessageIdempotency_SameKeyInDifferentConversations_IsScopedByVisitor()
+    {
+        ConversationCreatedDto first = await CreateConversationAsync("Первый диалог");
+        ConversationCreatedDto second = await CreateConversationAsync("Второй диалог");
+        string key = NewIdempotencyKey();
+
+        using HttpResponseMessage firstResponse = await SendMessageRawAsync(
+            first.Conversation.Id,
+            first.VisitorToken,
+            "Одинаковый текст",
+            key);
+        AssertStatus(firstResponse, HttpStatusCode.Created);
+        MessageDto firstMessage = await ReadAsync<MessageDto>(firstResponse);
+
+        // Тот же UUID в другом диалоге — это другая область идемпотентности,
+        // поэтому чужой сохранённый ответ не возвращается.
+        using HttpResponseMessage secondResponse = await SendMessageRawAsync(
+            second.Conversation.Id,
+            second.VisitorToken,
+            "Одинаковый текст",
+            key);
+        AssertStatus(secondResponse, HttpStatusCode.Created);
+        MessageDto secondMessage = await ReadAsync<MessageDto>(secondResponse);
+
+        Assert.NotEqual(firstMessage.Id, secondMessage.Id);
+    }
+
+    [Fact]
     public async Task CreateConversation_WithIdempotencyKey_ReplaysAndRejectsDifferentPayload()
     {
         string key = NewIdempotencyKey();

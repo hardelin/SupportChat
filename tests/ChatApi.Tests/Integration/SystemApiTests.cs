@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 
 using Xunit;
 
@@ -29,6 +30,20 @@ public sealed class SystemApiTests : ApiTestBase
         AssertStatus(response, HttpStatusCode.BadRequest);
         ErrorDto error = await ReadErrorAsync(response);
         Assert.Equal("validation-error", error.Code);
+    }
+
+    [Fact]
+    public async Task UnsupportedContentType_ReturnsUnifiedError()
+    {
+        using StringContent content = new("{}", Encoding.UTF8, "text/plain");
+        using HttpRequestMessage request = new(HttpMethod.Post, "/v1/conversations")
+        {
+            Content = content,
+        };
+        using HttpResponseMessage response = await Client.SendAsync(request, CancellationToken.None);
+
+        AssertStatus(response, HttpStatusCode.UnsupportedMediaType);
+        Assert.Equal("unsupported-media-type", (await ReadErrorAsync(response)).Code);
     }
 
     [Fact]

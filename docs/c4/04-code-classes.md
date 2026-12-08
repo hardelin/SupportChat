@@ -153,10 +153,11 @@ classDiagram
   `after`-пагинации; в API не возвращается.
 * `Rating.CreatedAt` — время последнего сохранения оценки (повторный `PUT`
   обновляет его), что соответствует описанию `Rating.createdAt` в API.
-* `IdempotencyRecord.KeyHash` — SHA-256 значения `Idempotency-Key`; сам ключ
-  в открытом виде не хранится и в модель не попадает.
+* `IdempotencyRecord.KeyHash` — SHA-256 значения `Idempotency-Key` вместе
+  с областью актора; сам ключ в открытом виде не хранится и в модель не попадает.
 * `IdempotencyRecord.ActorId` может быть `null` для создания диалога, когда
-  посетитель ещё не имеет `conversationId`; ключ при этом глобально уникален.
+  посетитель ещё не имеет `conversationId`; ключ при этом уникален в области
+  IP-адреса.
 * `ConversationStatus`, `Resolution`, `MessageAuthorType` и `AnalyticsEventType`
   совпадают с перечислениями API и типами PostgreSQL.
 * Репозитории возвращают доменные объекты; SQL и `NpgsqlDataReader` не выходят

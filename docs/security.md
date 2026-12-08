@@ -51,6 +51,8 @@
 * CSP API запрещает загрузку и встраивание чего-либо; CSP фронтенда разрешает
   только собственные скрипты, стили и WebSocket;
 * body limit и `client_max_body_size` защищают от переполнения памяти;
+* `Idempotency-Key` хешируется вместе с областью актора, поэтому чужой
+  сохранённый ответ по тому же ключу не возвращается;
 * заголовки `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`,
   `Permissions-Policy`, `Cross-Origin-*` добавляются middleware и nginx.
 

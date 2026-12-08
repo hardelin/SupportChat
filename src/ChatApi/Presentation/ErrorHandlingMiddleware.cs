@@ -28,16 +28,21 @@ public sealed class ErrorHandlingMiddleware(RequestDelegate next, ILogger<ErrorH
             }
 
             if (!context.Response.HasStarted
-                && context.Response.StatusCode == StatusCodes.Status400BadRequest
-                && context.Response.ContentLength is null or 0)
+                && context.Response.ContentLength is null or 0
+                && (context.Response.StatusCode is StatusCodes.Status400BadRequest
+                    or StatusCodes.Status415UnsupportedMediaType))
             {
-                // Минимальные API сами возвращают пустой 400 при ошибке привязки
-                // тела запроса — приводим ответ к единому формату Error.
+                // Минимальные API сами возвращают пустой 400/415 при ошибке
+                // привязки тела запроса — приводим ответ к единому формату Error.
+                bool unsupportedMediaType =
+                    context.Response.StatusCode == StatusCodes.Status415UnsupportedMediaType;
                 await WriteErrorAsync(
                     context,
-                    400,
-                    "validation-error",
-                    "Некорректное тело запроса.",
+                    context.Response.StatusCode,
+                    unsupportedMediaType ? "unsupported-media-type" : "validation-error",
+                    unsupportedMediaType
+                        ? "Ожидается Content-Type application/json."
+                        : "Некорректное тело запроса.",
                     null,
                     null);
             }

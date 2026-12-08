@@ -48,7 +48,11 @@ public static class ChatEndpoints
             "POST /v1/conversations",
             (request.Text ?? string.Empty).Trim(),
             (request.SourceUrl ?? string.Empty).Trim());
-        IdempotencyHandle? handle = await idempotency.PrepareAsync(http.Request, fingerprint, cancellationToken);
+        IdempotencyHandle? handle = await idempotency.PrepareAsync(
+            http.Request,
+            fingerprint,
+            ConversationCreationScope(http),
+            cancellationToken);
         if (handle?.Cached is { } cached)
         {
             return Replay(http, cached, $"/v1/conversations/{cached.ActorId}");
@@ -172,7 +176,11 @@ public static class ChatEndpoints
             actor.Type.ToString(),
             actor.OperatorId?.ToString("D") ?? actor.VisitorConversationId?.ToString("D"),
             (request.Text ?? string.Empty).Trim());
-        IdempotencyHandle? handle = await idempotency.PrepareAsync(http.Request, fingerprint, cancellationToken);
+        IdempotencyHandle? handle = await idempotency.PrepareAsync(
+            http.Request,
+            fingerprint,
+            MessageCreationScope(actor),
+            cancellationToken);
         if (handle?.Cached is { } cached)
         {
             return Replay(http, cached, $"/v1/conversations/{cached.ActorId}/messages");
@@ -323,6 +331,20 @@ public static class ChatEndpoints
 
     private static string ClientIp(HttpContext http) =>
         http.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    // Ключ идемпотентности действует только в области своего клиента. Для
+    // анонимного создания диалога актора ещё нет, поэтому областью служит IP,
+    // который в production берётся из доверенного X-Forwarded-For.
+    private static string ConversationCreationScope(HttpContext http) =>
+        $"POST /v1/conversations|anonymous:{ClientIp(http)}";
+
+    private static string MessageCreationScope(Actor actor)
+    {
+        string actorKey = actor.Type == ActorType.Operator
+            ? $"operator:{actor.OperatorId?.ToString("D")}"
+            : $"visitor:{actor.VisitorConversationId?.ToString("D")}";
+        return $"POST /v1/conversations/messages|{actorKey}";
+    }
 
     private static string? EmptyToNull(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();

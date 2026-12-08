@@ -17,11 +17,18 @@ public sealed class IdempotencyService(Database database, IdempotencyRepository 
 {
     private const string HeaderName = "Idempotency-Key";
 
+    /// <summary>
+    ///  Ищет сохранённый ответ. Ключ хешируется вместе с областью актора,
+    ///  чтобы один и тот же UUID у разных клиентов не возвращал чужой ответ.
+    /// </summary>
     public async Task<IdempotencyHandle?> PrepareAsync(
         HttpRequest request,
         string requestFingerprint,
+        string keyScope,
         CancellationToken cancellationToken)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyScope);
+
         string header = request.Headers[HeaderName].ToString();
         if (string.IsNullOrWhiteSpace(header))
         {
@@ -34,7 +41,9 @@ public sealed class IdempotencyService(Database database, IdempotencyRepository 
             throw ApiException.Validation(HeaderName, "Ожидается UUID.");
         }
 
-        byte[] keyHash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
+        // Область отделена переводом строки: UUID не содержит переводов строк,
+        // поэтому склеивание не допускает неоднозначности.
+        byte[] keyHash = SHA256.HashData(Encoding.UTF8.GetBytes($"{keyScope}\n{key}"));
         byte[] requestHash = SHA256.HashData(Encoding.UTF8.GetBytes(requestFingerprint));
 
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);

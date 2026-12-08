@@ -178,8 +178,8 @@ export function OperatorConsole() {
 
   const messagesRef = useRef<HTMLDivElement>(null)
   const selectedIdRef = useRef<string | null>(null)
-  const listRefreshRef = useRef<() => void>(() => {})
-  const detailRefreshRef = useRef<() => void>(() => {})
+  const listRefreshRef = useRef<() => Promise<void>>(async () => {})
+  const detailRefreshRef = useRef<() => Promise<void>>(async () => {})
   const subscribeConversationRef = useRef<(_conversationId: string) => void>(() => {})
 
   useEffect(() => {
@@ -247,14 +247,12 @@ export function OperatorConsole() {
       }
     }
 
-    listRefreshRef.current = () => {
-      void loadList()
-    }
+    listRefreshRef.current = loadList
     void loadList()
 
     return () => {
       cancelled = true
-      listRefreshRef.current = () => {}
+      listRefreshRef.current = async () => {}
     }
   }, [session, statusFilter, assignedToMe])
 
@@ -334,15 +332,13 @@ export function OperatorConsole() {
       }
     }
 
-    detailRefreshRef.current = () => {
-      void loadDetail()
-    }
+    detailRefreshRef.current = loadDetail
     void loadDetail()
     subscribeConversationRef.current(conversationId)
 
     return () => {
       cancelled = true
-      detailRefreshRef.current = () => {}
+      detailRefreshRef.current = async () => {}
     }
   }, [session, selectedId])
 
@@ -365,7 +361,7 @@ export function OperatorConsole() {
 
       listTimer = window.setTimeout(() => {
         listTimer = undefined
-        listRefreshRef.current()
+        void listRefreshRef.current()
       }, 300)
     }
 
@@ -383,7 +379,7 @@ export function OperatorConsole() {
         }
 
         if (conversationId === selectedIdRef.current) {
-          detailRefreshRef.current()
+          void detailRefreshRef.current()
         }
 
         scheduleListRefresh()
@@ -402,9 +398,9 @@ export function OperatorConsole() {
         }
 
         realtime.connection.onreconnected(() => {
-          listRefreshRef.current()
+          void listRefreshRef.current()
           if (selectedIdRef.current) {
-            detailRefreshRef.current()
+            void detailRefreshRef.current()
           }
         })
       } catch (caught) {
@@ -548,6 +544,10 @@ export function OperatorConsole() {
         current.map((conversation) => (conversation.id === updated.id ? updated : conversation)),
       )
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await Promise.all([listRefreshRef.current(), detailRefreshRef.current()])
+      }
+
       setDetailError(errorMessage(caught))
     } finally {
       setTaking(false)
@@ -575,6 +575,10 @@ export function OperatorConsole() {
       const page = await listMessages(selected.id, session.token, undefined, 100)
       setMessages((current) => mergeMessages(current, page.items))
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await Promise.all([listRefreshRef.current(), detailRefreshRef.current()])
+      }
+
       setDetailError(errorMessage(caught))
     } finally {
       setClosing(false)
@@ -605,6 +609,10 @@ export function OperatorConsole() {
       setMessages((current) => mergeMessages(current, [message]))
       setText('')
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await Promise.all([listRefreshRef.current(), detailRefreshRef.current()])
+      }
+
       setDetailError(errorMessage(caught))
     } finally {
       setSending(false)

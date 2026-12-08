@@ -120,6 +120,8 @@ export function VisitorChat() {
   const [expired, setExpired] = useState(false)
 
   const afterRef = useRef<string | undefined>(undefined)
+  const conversationRefreshRef = useRef<() => Promise<void>>(async () => {})
+  const messagesRefreshRef = useRef<() => Promise<void>>(async () => {})
   const [openedArticle, setOpenedArticle] = useState(false)
   const messagesRef = useRef<HTMLDivElement>(null)
 
@@ -187,6 +189,9 @@ export function VisitorChat() {
       }
     }
 
+    conversationRefreshRef.current = refreshConversation
+    messagesRefreshRef.current = () => loadMessages(afterRef.current)
+
     const realtime = createRealtimeConnection(activeSession.visitorToken, {
       onMessageCreated: (event) => {
         if (cancelled || event.conversationId !== activeSession.conversationId) {
@@ -217,22 +222,28 @@ export function VisitorChat() {
     })
 
     async function start() {
-      await refreshConversation()
-      await loadMessages()
-      if (cancelled) {
-        return
-      }
+      try {
+        await refreshConversation()
+        await loadMessages()
+        if (cancelled) {
+          return
+        }
 
-      realtime.connection.onreconnected(() => {
-        void refreshConversation()
-        void loadMessages(afterRef.current)
-      })
-      await realtime.start()
+        realtime.connection.onreconnected(() => {
+          void refreshConversation()
+          void loadMessages(afterRef.current)
+        })
+        await realtime.start()
+      } catch (caught) {
+        handleFailure(caught)
+      }
     }
 
     void start()
     return () => {
       cancelled = true
+      conversationRefreshRef.current = async () => {}
+      messagesRefreshRef.current = async () => {}
       void realtime.stop()
     }
   }, [session])
@@ -296,6 +307,10 @@ export function VisitorChat() {
         void loadSuggestions(value, session.visitorToken)
       }
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409 && session) {
+        await Promise.all([conversationRefreshRef.current(), messagesRefreshRef.current()])
+      }
+
       setError(errorMessage(caught))
       if (caught instanceof ApiError && (caught.status === 401 || caught.status === 403)) {
         setExpired(true)
@@ -356,6 +371,10 @@ export function VisitorChat() {
         afterRef.current = page.items[page.items.length - 1].id
       }
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await Promise.all([conversationRefreshRef.current(), messagesRefreshRef.current()])
+      }
+
       setError(errorMessage(caught))
     } finally {
       setClosing(false)
@@ -398,6 +417,10 @@ export function VisitorChat() {
       )
       setConversation((previous) => (previous ? { ...previous, rating } : previous))
     } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 409) {
+        await Promise.all([conversationRefreshRef.current(), messagesRefreshRef.current()])
+      }
+
       setRatingError(errorMessage(caught))
     } finally {
       setRatingSaving(false)
