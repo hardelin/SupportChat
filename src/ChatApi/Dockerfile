@@ -8,7 +8,8 @@ WORKDIR /src
 COPY Directory.Build.props ./
 COPY .editorconfig ./
 COPY src/ChatApi/ChatApi.csproj src/ChatApi/
-RUN dotnet restore src/ChatApi/ChatApi.csproj
+COPY src/ChatApi/packages.lock.json src/ChatApi/
+RUN dotnet restore src/ChatApi/ChatApi.csproj --locked-mode
 
 # physical-schema.sql встроен в сборку как EmbeddedResource.
 COPY docs/data/physical-schema.sql docs/data/physical-schema.sql
