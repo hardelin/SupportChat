@@ -80,3 +80,7 @@ secrets/
 tests/coverage/
 tests/coverage-report/
 
+# Python: окружение и кэш для стресс-теста
+.venv/
+__pycache__/
+
