@@ -30,6 +30,8 @@ type StatusFilter = ConversationStatus | 'all'
 type OperatorResolution = Exclude<Resolution, 'knowledge-base'>
 
 const STORAGE_KEY = 'support-chat.operator'
+const SELECTED_KEY = 'support-chat.operator.conversation'
+const DRAFT_PREFIX = 'support-chat.operator.draft.'
 
 function loadSession(): OperatorSessionState | null {
   try {
@@ -73,6 +75,75 @@ function saveSession(session: OperatorSessionState) {
 
 function clearSession() {
   sessionStorage.removeItem(STORAGE_KEY)
+}
+
+function loadSelectedId(): string | null {
+  try {
+    const raw = sessionStorage.getItem(SELECTED_KEY)
+    return raw && raw.length > 0 ? raw : null
+  } catch (error) {
+    console.warn('Не удалось прочитать открытый диалог оператора из sessionStorage.', error)
+    return null
+  }
+}
+
+function saveSelectedId(conversationId: string | null) {
+  try {
+    if (conversationId) {
+      sessionStorage.setItem(SELECTED_KEY, conversationId)
+    } else {
+      sessionStorage.removeItem(SELECTED_KEY)
+    }
+  } catch (error) {
+    console.warn('Не удалось сохранить открытый диалог оператора в sessionStorage.', error)
+  }
+}
+
+function loadDraft(conversationId: string | null): string {
+  if (!conversationId) {
+    return ''
+  }
+
+  try {
+    return sessionStorage.getItem(DRAFT_PREFIX + conversationId) ?? ''
+  } catch (error) {
+    console.warn('Не удалось прочитать черновик сообщения из sessionStorage.', error)
+    return ''
+  }
+}
+
+function saveDraft(conversationId: string | null, text: string) {
+  if (!conversationId) {
+    return
+  }
+
+  try {
+    if (text.length > 0) {
+      sessionStorage.setItem(DRAFT_PREFIX + conversationId, text)
+    } else {
+      sessionStorage.removeItem(DRAFT_PREFIX + conversationId)
+    }
+  } catch (error) {
+    console.warn('Не удалось сохранить черновик сообщения в sessionStorage.', error)
+  }
+}
+
+function clearDrafts() {
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < sessionStorage.length; index += 1) {
+      const key = sessionStorage.key(index)
+      if (key?.startsWith(DRAFT_PREFIX)) {
+        keys.push(key)
+      }
+    }
+
+    for (const key of keys) {
+      sessionStorage.removeItem(key)
+    }
+  } catch (error) {
+    console.warn('Не удалось очистить черновики сообщений в sessionStorage.', error)
+  }
 }
 
 function mergeMessages(current: Message[], incoming: Message[]): Message[] {
@@ -166,11 +237,11 @@ export function OperatorConsole() {
   const [listError, setListError] = useState<string | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
 
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [selectedId, setSelectedId] = useState<string | null>(() => loadSelectedId())
   const [selected, setSelected] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [detailError, setDetailError] = useState<string | null>(null)
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => loadDraft(selectedId))
   const [sending, setSending] = useState(false)
   const [taking, setTaking] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -188,6 +259,7 @@ export function OperatorConsole() {
 
   useEffect(() => {
     selectedIdRef.current = selectedId
+    saveSelectedId(selectedId)
   }, [selectedId])
 
   // Начальная загрузка списка и его обновление по событиям без периодического
@@ -316,6 +388,7 @@ export function OperatorConsole() {
           setSession(null)
           setLoginError('Сессия оператора истекла. Войдите снова.')
         } else if (caught instanceof ApiError && caught.status === 404) {
+          saveDraft(conversationId, '')
           setSelectedId(null)
           setSelected(null)
           setMessages([])
@@ -445,6 +518,7 @@ export function OperatorConsole() {
       setText('')
       setStatusFilter('all')
       setAssignedToMe(false)
+      clearDrafts()
     } catch (caught) {
       setLoginError(errorMessage(caught))
     } finally {
@@ -488,6 +562,7 @@ export function OperatorConsole() {
     }
 
     clearSession()
+    clearDrafts()
     setSession(null)
     setConversations([])
     setNextCursor(null)
@@ -504,7 +579,7 @@ export function OperatorConsole() {
     setSelected(null)
     setMessages([])
     setDetailError(null)
-    setText('')
+    setText(loadDraft(conversationId))
     setShowClose(false)
   }
 
@@ -608,6 +683,7 @@ export function OperatorConsole() {
       const message = await sendMessage(selected.id, session.token, value, newIdempotencyKey())
       setMessages((current) => mergeMessages(current, [message]))
       setText('')
+      saveDraft(selected.id, '')
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) {
         await Promise.all([listRefreshRef.current(), detailRefreshRef.current()])
@@ -906,7 +982,10 @@ export function OperatorConsole() {
                   rows={2}
                   maxLength={4000}
                   placeholder="Ответ посетителю…"
-                  onChange={(event) => setText(event.target.value)}
+                  onChange={(event) => {
+                    setText(event.target.value)
+                    saveDraft(selectedId, event.target.value)
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' && !event.shiftKey) {
                       event.preventDefault()

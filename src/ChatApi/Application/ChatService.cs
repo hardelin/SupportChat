@@ -130,10 +130,10 @@ public sealed class ChatService(
         CancellationToken cancellationToken)
     {
         ConversationStatus requested = ParseRequestedStatus(statusText);
+        EnsureAccess(actor, conversationId);
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
         Conversation existing = await conversations.GetByIdAsync(connection, conversationId, cancellationToken)
             ?? throw ApiException.NotFound("Диалог не найден.");
-        EnsureAccess(actor, conversationId);
 
         if (requested == ConversationStatus.Active)
         {
@@ -166,13 +166,12 @@ public sealed class ChatService(
         int limit,
         CancellationToken cancellationToken)
     {
+        EnsureAccess(actor, conversationId);
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
         if (await conversations.GetByIdAsync(connection, conversationId, cancellationToken) is null)
         {
             throw ApiException.NotFound("Диалог не найден.");
         }
-
-        EnsureAccess(actor, conversationId);
 
         long? afterMessageNo = null;
         if (after is not null)
@@ -194,10 +193,10 @@ public sealed class ChatService(
         CancellationToken cancellationToken)
     {
         string text = Validation.RequiredText(textValue, "text", 4000);
+        EnsureAccess(actor, conversationId);
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
         Conversation conversation = await conversations.GetByIdAsync(connection, conversationId, cancellationToken)
             ?? throw ApiException.NotFound("Диалог не найден.");
-        EnsureAccess(actor, conversationId);
 
         string authorName;
         Guid? authorOperatorId;
@@ -268,10 +267,10 @@ public sealed class ChatService(
         short score = Validation.Score(scoreValue);
         string? comment = Validation.OptionalText(commentValue, "comment", 500);
 
+        EnsureAccess(actor, conversationId);
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
         Conversation conversation = await conversations.GetByIdAsync(connection, conversationId, cancellationToken)
             ?? throw ApiException.NotFound("Диалог не найден.");
-        EnsureAccess(actor, conversationId);
         if (conversation.Status != ConversationStatus.Closed)
         {
             throw ApiException.Conflict("Оценка доступна только после закрытия диалога.");
@@ -469,9 +468,9 @@ public sealed class ChatService(
         Guid conversationId,
         CancellationToken cancellationToken)
     {
+        EnsureAccess(actor, conversationId);
         Conversation conversation = await conversations.GetByIdAsync(connection, conversationId, cancellationToken)
             ?? throw ApiException.NotFound("Диалог не найден.");
-        EnsureAccess(actor, conversationId);
 
         QueueInfo? queue = null;
         if (actor.Type == ActorType.Visitor && conversation.Status == ConversationStatus.Waiting)
@@ -495,6 +494,8 @@ public sealed class ChatService(
         return new QueueInfo(position, Math.Max(60, rounded));
     }
 
+    // Проверка доступа выполняется до чтения диалога: иначе ответы на чужой
+    // и несуществующий диалог различаются и позволяют перечислять ресурсы.
     private static void EnsureAccess(Actor actor, Guid conversationId)
     {
         if (actor.Type == ActorType.Visitor && actor.VisitorConversationId != conversationId)

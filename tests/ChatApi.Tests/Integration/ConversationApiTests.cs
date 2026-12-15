@@ -88,6 +88,43 @@ public sealed class ConversationApiTests : ApiTestBase
     }
 
     [Fact]
+    public async Task Visitor_ForeignAndMissingConversationLookTheSame()
+    {
+        ConversationCreatedDto own = await CreateConversationAsync("Свой диалог");
+        ConversationCreatedDto other = await CreateConversationAsync("Чужой диалог");
+        Guid missing = Guid.NewGuid();
+
+        (HttpMethod Method, string Suffix, object? Body)[] requests =
+        [
+            (HttpMethod.Get, string.Empty, null),
+            (HttpMethod.Get, "/messages", null),
+            (HttpMethod.Post, "/messages", new { text = "Текст" }),
+            (HttpMethod.Patch, string.Empty, new { status = "closed", resolution = "unresolved" }),
+            (HttpMethod.Put, "/rating", new { score = 5 }),
+        ];
+
+        foreach ((HttpMethod method, string suffix, object? body) in requests)
+        {
+            using HttpResponseMessage foreign = await SendAsync(
+                method,
+                $"/v1/conversations/{other.Conversation.Id:D}{suffix}",
+                own.VisitorToken,
+                body);
+            using HttpResponseMessage absent = await SendAsync(
+                method,
+                $"/v1/conversations/{missing:D}{suffix}",
+                own.VisitorToken,
+                body);
+
+            Assert.Equal(foreign.StatusCode, absent.StatusCode);
+            ErrorDto foreignError = await ReadErrorAsync(foreign);
+            ErrorDto absentError = await ReadErrorAsync(absent);
+            Assert.Equal(foreignError.Code, absentError.Code);
+            Assert.Equal(foreignError.Message, absentError.Message);
+        }
+    }
+
+    [Fact]
     public async Task ProtectedEndpoints_WithoutValidToken_ReturnUnauthorized()
     {
         ConversationCreatedDto created = await CreateConversationAsync("Нужен доступ");

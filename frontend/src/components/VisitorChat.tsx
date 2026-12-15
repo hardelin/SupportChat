@@ -25,6 +25,7 @@ interface VisitorSession {
 }
 
 const STORAGE_KEY = 'support-chat.visitor'
+const DRAFT_KEY = 'support-chat.visitor.draft'
 
 function loadSession(): VisitorSession | null {
   try {
@@ -51,6 +52,27 @@ function saveSession(session: VisitorSession) {
 
 function clearSession() {
   sessionStorage.removeItem(STORAGE_KEY)
+}
+
+function loadDraft(): string {
+  try {
+    return sessionStorage.getItem(DRAFT_KEY) ?? ''
+  } catch (error) {
+    console.warn('Не удалось прочитать черновик сообщения из sessionStorage.', error)
+    return ''
+  }
+}
+
+function saveDraft(text: string) {
+  try {
+    if (text.length > 0) {
+      sessionStorage.setItem(DRAFT_KEY, text)
+    } else {
+      sessionStorage.removeItem(DRAFT_KEY)
+    }
+  } catch (error) {
+    console.warn('Не удалось сохранить черновик сообщения в sessionStorage.', error)
+  }
 }
 
 function mergeMessages(current: Message[], incoming: Message[]): Message[] {
@@ -104,7 +126,7 @@ export function VisitorChat() {
   const [session, setSession] = useState<VisitorSession | null>(() => loadSession())
   const [conversation, setConversation] = useState<Conversation | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
-  const [text, setText] = useState('')
+  const [text, setText] = useState(() => loadDraft())
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [closing, setClosing] = useState(false)
@@ -293,6 +315,7 @@ export function VisitorChat() {
         setMessages([])
         setSession(createdSession)
         setText('')
+        saveDraft('')
         void loadSuggestions(value, created.visitorToken)
       } else {
         const message = await sendMessage(
@@ -304,6 +327,7 @@ export function VisitorChat() {
         afterRef.current = message.id
         setMessages((previous) => mergeMessages(previous, [message]))
         setText('')
+        saveDraft('')
         void loadSuggestions(value, session.visitorToken)
       }
     } catch (caught) {
@@ -326,6 +350,7 @@ export function VisitorChat() {
     setConversation(null)
     setMessages([])
     setText('')
+    saveDraft('')
     setError(null)
     setSuggestions([])
     setArticle(null)
@@ -633,7 +658,10 @@ export function VisitorChat() {
                 rows={2}
                 maxLength={4000}
                 placeholder="Введите сообщение…"
-                onChange={(event) => setText(event.target.value)}
+                onChange={(event) => {
+                  setText(event.target.value)
+                  saveDraft(event.target.value)
+                }}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
