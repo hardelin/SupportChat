@@ -19,9 +19,11 @@ if [[ -f .env && $force -eq 0 ]]; then
 else
   postgres_password="$(random_secret)"
   seed_password="$(random_secret)"
+  grafana_password="$(random_secret)"
   sed \
     -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=${postgres_password}|" \
     -e "s|^OPERATOR_SEED_PASSWORD=.*|OPERATOR_SEED_PASSWORD=${seed_password}|" \
+    -e "s|^GRAFANA_ADMIN_PASSWORD=.*|GRAFANA_ADMIN_PASSWORD=${grafana_password}|" \
     .env.example > .env
   echo "Создан .env со случайными паролями."
 fi

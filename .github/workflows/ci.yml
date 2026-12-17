@@ -110,3 +110,25 @@ jobs:
 
       - name: Check vulnerable dependencies
         run: bash scripts/check-dependencies.sh
+
+  monitoring:
+    name: Monitoring config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check monitoring files
+        run: python3 scripts/check-monitoring.py
+
+      - name: Validate compose file
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Validate Prometheus config
+        run: >
+          docker run --rm
+          -v "$PWD/deploy/monitoring:/cfg:ro"
+          --entrypoint promtool
+          prom/prometheus:v3.17.0
+          check config /cfg/prometheus.yml

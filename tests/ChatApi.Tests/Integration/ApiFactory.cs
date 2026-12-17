@@ -24,6 +24,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             // Фоновая регламентная задача по умолчанию не должна вмешиваться в тесты.
             ["Maintenance:InitialDelaySeconds"] = "3600",
             ["Maintenance:IntervalSeconds"] = "3600",
+            ["Monitoring:InitialDelaySeconds"] = "3600",
+            ["Monitoring:IntervalSeconds"] = "3600",
         };
 
         if (overrides is not null)

@@ -20,6 +20,7 @@
 | Логическая схема БД | [`data/logical-schema.md`](data/logical-schema.md) | отношения, ключи, связи |
 | Физическая схема БД | [`data/physical-schema.sql`](data/physical-schema.sql) | DDL для PostgreSQL 18 |
 | ADR | [`adr/README.md`](adr/README.md) | ключевые архитектурные решения |
+| Мониторинг | [`monitoring.md`](monitoring.md) | метрики, Prometheus, Grafana и дашборды |
 
 Диаграммы C4 нарисованы в Mermaid `flowchart` с C4-стилями: так Mermaid
 считает размеры блоков по фактическому тексту и подписи не выходят за рамки.

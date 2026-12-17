@@ -9,6 +9,8 @@ using Microsoft.AspNetCore.HttpOverrides;
 
 using Npgsql;
 
+using Prometheus;
+
 // Генерация ключа подписи JWT для Docker secret. Выполняется до создания
 // приложения, поэтому не требует базы данных и остальных настроек.
 if (args.Length == 2
@@ -81,8 +83,10 @@ builder.Services.AddSingleton<OperatorSessionService>();
 builder.Services.AddSingleton<OperatorRegistrationService>();
 builder.Services.AddSingleton<KnowledgeBaseService>();
 builder.Services.AddSingleton<IdempotencyService>();
+builder.Services.AddSingleton<ChatMetrics>();
 builder.Services.AddSingleton<AnalyticsService>();
 builder.Services.AddSingleton<DatabaseInitializer>();
+builder.Services.AddHostedService<BusinessMetricsHostedService>();
 builder.Services.AddHostedService<MaintenanceService>();
 builder.Services.AddSignalR();
 
@@ -103,9 +107,13 @@ if (reverseProxyEnabled)
 
 // Заголовки добавляются через OnStarting, поэтому попадают и в ответы об ошибках.
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseRouting();
+app.UseMiddleware<HttpMetricsMiddleware>();
 app.UseMiddleware<ErrorHandlingMiddleware>();
+ChatMetrics chatMetrics = app.Services.GetRequiredService<ChatMetrics>();
 app.MapChatEndpoints();
 app.MapHealthEndpoints();
+app.MapMetrics(settings => settings.Registry = chatMetrics.Registry);
 app.MapHub<ChatHub>("/hubs/chat");
 
 await app.Services.GetRequiredService<DatabaseInitializer>().InitializeAsync(CancellationToken.None);

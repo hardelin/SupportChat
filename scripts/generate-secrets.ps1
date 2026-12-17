@@ -30,6 +30,7 @@ try {
         $content = [System.IO.File]::ReadAllText('.env.example')
         $content = $content -replace '(?m)^POSTGRES_PASSWORD=.*$', ('POSTGRES_PASSWORD=' + (New-RandomSecret))
         $content = $content -replace '(?m)^OPERATOR_SEED_PASSWORD=.*$', ('OPERATOR_SEED_PASSWORD=' + (New-RandomSecret))
+        $content = $content -replace '(?m)^GRAFANA_ADMIN_PASSWORD=.*$', ('GRAFANA_ADMIN_PASSWORD=' + (New-RandomSecret))
         [System.IO.File]::WriteAllText((Join-Path $repoRoot '.env'), $content, [System.Text.UTF8Encoding]::new($false))
         Write-Host 'Создан .env со случайными паролями.'
     }

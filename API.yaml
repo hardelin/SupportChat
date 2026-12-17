@@ -79,8 +79,36 @@ tags:
     description: Статьи базы знаний и подсказки для самообслуживания
   - name: Operator sessions
     description: Регистрация, аутентификация и завершение сессий операторов поддержки
+  - name: Monitoring
+    description: Внутренние операционные метрики Prometheus
 
 paths:
+  /metrics:
+    get:
+      tags: [Monitoring]
+      operationId: getMetrics
+      summary: Получить метрики Prometheus
+      description: |
+        Внутренний эндпоинт для сбора метрик Prometheus в текстовом формате.
+        Через nginx-gateway недоступен (возвращает `404`) и открыт только внутри
+        сети compose для сервиса Prometheus.
+
+        Экспортируются HTTP-метрики (`http_requests_total`,
+        `http_request_duration_seconds`, `http_requests_in_progress`),
+        бизнес-метрики `support_chat_*` за 30 дней и метрики процесса .NET.
+      security: []
+      responses:
+        '200':
+          description: Метрики в текстовом формате Prometheus.
+          content:
+            text/plain:
+              schema:
+                type: string
+              example: |
+                # HELP support_chat_queue_length Диалоги, ожидающие оператора.
+                # TYPE support_chat_queue_length gauge
+                support_chat_queue_length 0
+
   /v1/conversations:
     post:
       tags: [Conversations]

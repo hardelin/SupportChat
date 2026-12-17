@@ -6,7 +6,8 @@
 ## Стенд
 
 Все компоненты запускаются через `docker-compose.yml`; на хост публикуется
-только порт `8080` nginx-gateway.
+порт `8080` nginx-gateway, а интерфейсы мониторинга — только на loopback
+(`127.0.0.1:3000`, `127.0.0.1:9090`).
 
 | Сервис | Образ / сборка | CPU limit | Memory limit | Healthcheck |
 | --- | --- | --- | --- | --- |
@@ -14,11 +15,16 @@
 | `frontend` | `frontend/Dockerfile` (Node → nginx) | 0.10 | 64 MB | `GET /healthz` |
 | `backend` | `src/ChatApi/Dockerfile` (SDK → ASP.NET Runtime) | 0.35 | 384 MB | `GET /health` |
 | `postgres` | `postgres:18-alpine` | 0.30 | 256 MB | `pg_isready` |
+| `prometheus` | `prom/prometheus:v3.17.0` | 0.15 | 256 MB | `GET /-/healthy` |
+| `grafana` | `grafana/grafana:13.4.0` | 0.15 | 384 MB | `GET /api/health` |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1` | 0.10 | 128 MB | — |
 
-Суммарно контейнеры ограничены 0.85 CPU и 768 MB памяти, поэтому стек
-укладывается в виртуальную машину с 1 ядром и 1 ГБ RAM с запасом под ОС.
-Для всех сервисов включён `restart: unless-stopped` и ограниченный по
-размеру журнал (`json-file`, 10 MB × 2).
+Основные сервисы ограничены 0.85 CPU и 768 MB памяти, поэтому без мониторинга
+стек укладывается в виртуальную машину с 1 ядром и 1 ГБ RAM с запасом под ОС.
+Сервисы мониторинга добавляют 0.40 CPU и 768 MB памяти: для полного стенда
+нужен запас памяти сверх 1 ГБ. Для всех сервисов включён
+`restart: unless-stopped` и ограниченный по размеру журнал (`json-file`,
+10 MB × 2).
 
 ### Маршрутизация
 
@@ -26,6 +32,7 @@
 
 * `GET /health` → бэкенд;
 * `/v1/` → бэкенд;
+* `/metrics` → `404` (метрики доступны только внутри сети compose);
 * `/hubs/` → бэкенд с `Upgrade`/`Connection` и отключённой буферизацией
   (SignalR по WebSocket);
 * всё остальное → статический фронтенд.
