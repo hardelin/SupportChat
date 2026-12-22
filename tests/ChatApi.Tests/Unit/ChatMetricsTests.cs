@@ -117,10 +117,102 @@ public sealed class ChatMetricsTests
         Assert.Contains("process_start_time_seconds", text, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task StateChanges_UpdateConversationAndSignalRMetrics()
+    {
+        using ChatMetrics metrics = new();
+        Guid firstOperator = Guid.NewGuid();
+        Guid secondOperator = Guid.NewGuid();
+
+        metrics.ConversationCreated();
+        metrics.ConversationCreated();
+        metrics.ConversationTaken();
+        metrics.ConversationClosed(wasWaiting: true);
+        metrics.ConnectionOpened();
+        metrics.ConnectionOpened();
+        metrics.OperatorConnected(firstOperator);
+        metrics.OperatorConnected(firstOperator);
+        metrics.OperatorConnected(secondOperator);
+
+        string text = await ExportAsync(metrics);
+
+        Assert.Contains("support_chat_conversations_created_total 2", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_active_conversations 1", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_queue_length 0", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_signalr_connections 2", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_operators_online 2", text, StringComparison.Ordinal);
+
+        metrics.ConnectionClosed();
+        metrics.OperatorDisconnected(firstOperator);
+        text = await ExportAsync(metrics);
+
+        Assert.Contains("support_chat_signalr_connections 1", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_operators_online 2", text, StringComparison.Ordinal);
+
+        metrics.ConversationClosed(wasWaiting: false);
+        metrics.OperatorDisconnected(firstOperator);
+        text = await ExportAsync(metrics);
+
+        Assert.Contains("support_chat_active_conversations 0", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_queue_length 0", text, StringComparison.Ordinal);
+        Assert.Contains("support_chat_operators_online 1", text, StringComparison.Ordinal);
+
+        metrics.OperatorDisconnected(secondOperator);
+        metrics.OperatorDisconnected(secondOperator);
+        text = await ExportAsync(metrics);
+
+        Assert.Contains("support_chat_operators_online 0", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task StateChanges_UpdateBusinessMetricsTimestamp()
+    {
+        FakeTimeProvider timeProvider = new(DateTimeOffset.FromUnixTimeSeconds(1_700_000_000));
+        using ChatMetrics metrics = new(timeProvider);
+
+        metrics.ConversationCreated();
+        string text = await ExportAsync(metrics);
+        Assert.Contains(
+            "support_chat_business_metrics_updated_timestamp_seconds 1700000000",
+            text,
+            StringComparison.Ordinal);
+
+        timeProvider.Advance(TimeSpan.FromSeconds(5));
+        metrics.ConversationTaken();
+        text = await ExportAsync(metrics);
+        Assert.Contains(
+            "support_chat_business_metrics_updated_timestamp_seconds 1700000005",
+            text,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Export_ContainsNpgsqlPoolMetrics()
+    {
+        using ChatMetrics metrics = new();
+
+        string text = await ExportAsync(metrics);
+
+        Assert.Contains("npgsql_pool_connections{state=\"idle\"} 0", text, StringComparison.Ordinal);
+        Assert.Contains("npgsql_pool_connections{state=\"used\"} 0", text, StringComparison.Ordinal);
+        Assert.Contains("npgsql_pool_connections_max 0", text, StringComparison.Ordinal);
+        Assert.Contains("npgsql_pool_pending_requests 0", text, StringComparison.Ordinal);
+        Assert.Contains("npgsql_pool_connection_timeouts_total 0", text, StringComparison.Ordinal);
+    }
+
     private static async Task<string> ExportAsync(ChatMetrics metrics)
     {
         using MemoryStream stream = new();
         await metrics.Registry.CollectAndExportAsTextAsync(stream, CancellationToken.None);
         return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private sealed class FakeTimeProvider(DateTimeOffset utcNow) : TimeProvider
+    {
+        private DateTimeOffset _utcNow = utcNow;
+
+        public override DateTimeOffset GetUtcNow() => _utcNow;
+
+        public void Advance(TimeSpan delta) => _utcNow += delta;
     }
 }

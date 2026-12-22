@@ -17,11 +17,12 @@
 | `postgres` | `postgres:18-alpine` | 0.30 | 256 MB | `pg_isready` |
 | `prometheus` | `prom/prometheus:v3.17.0` | 0.15 | 256 MB | `GET /-/healthy` |
 | `grafana` | `grafana/grafana:13.4.0` | 0.15 | 384 MB | `GET /api/health` |
-| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1` | 0.10 | 128 MB | — |
+| `cadvisor` | `ghcr.io/google/cadvisor:v0.61.1` | 0.10 | 128 MB | `GET /metrics` |
+| `postgres_exporter` | `quay.io/prometheuscommunity/postgres-exporter:v0.18.1` | 0.05 | 64 MB | `GET /metrics` |
 
 Основные сервисы ограничены 0.85 CPU и 768 MB памяти, поэтому без мониторинга
 стек укладывается в виртуальную машину с 1 ядром и 1 ГБ RAM с запасом под ОС.
-Сервисы мониторинга добавляют 0.40 CPU и 768 MB памяти: для полного стенда
+Сервисы мониторинга добавляют 0.45 CPU и 832 MB памяти: для полного стенда
 нужен запас памяти сверх 1 ГБ. Для всех сервисов включён
 `restart: unless-stopped` и ограниченный по размеру журнал (`json-file`,
 10 MB × 2).
@@ -179,6 +180,7 @@ PostgreSQL работал с настройками по умолчанию, а 
 ```bash
 docker compose up --build -d
 docker compose ps          # все сервисы должны быть healthy
+# Откройте Grafana http://localhost:3000 → Support Chat → «Обзор»
 python -m pip install -r scripts/requirements.txt
 python scripts/load_simulation.py --users 40 --interval 4 --duration 600 --operators 2
 docker stats --no-stream   # видно, что лимиты соблюдаются

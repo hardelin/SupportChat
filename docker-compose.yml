@@ -54,6 +54,39 @@ services:
         max-size: "10m"
         max-file: "2"
 
+  postgres_exporter:
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.18.1
+    container_name: support-chat-postgres-exporter
+    restart: unless-stopped
+    environment:
+      # Учётные данные берутся из .env и не публикуются на хост.
+      DATA_SOURCE_URI: "postgres:5432/${POSTGRES_DB:-support_chat}?sslmode=disable"
+      DATA_SOURCE_USER: ${POSTGRES_USER:-support_chat}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?Задайте POSTGRES_PASSWORD в .env}
+      PG_EXPORTER_DISABLE_SETTINGS_METRICS: "false"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9187/metrics || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    deploy:
+      resources:
+        limits:
+          cpus: "0.05"
+          memory: 64M
+        reservations:
+          cpus: "0.02"
+          memory: 32M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "2"
+
   backend:
     build:
       context: .
@@ -245,13 +278,21 @@ services:
       - --docker_only=true
       - --store_container_labels=false
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
+      # Стандартный набор cAdvisor: корень хоста и системные каталоги только для чтения.
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
       # Docker Desktop использует containerd: без сокета cAdvisor не получает
       # имена контейнеров и отдаёт только их идентификаторы.
       - /run/containerd/containerd.sock:/run/containerd/containerd.sock:ro
       - /sys:/sys:ro
       - /var/lib/docker/:/var/lib/docker:ro
       - /dev/disk/:/dev/disk:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/metrics || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
     deploy:
       resources:
         limits:

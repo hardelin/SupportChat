@@ -5,8 +5,10 @@ providers:
     orgId: 1
     folder: Support Chat
     type: file
-    disableDeletion: true
     allowUiUpdates: false
+    # Удалённый из репозитория дашборд должен исчезать и из Grafana,
+    # в том числе при обновлении поверх существующего тома grafana_data.
+    disableDeletion: false
     updateIntervalSeconds: 30
     options:
       path: /var/lib/grafana/dashboards

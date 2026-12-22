@@ -92,13 +92,15 @@ python scripts/load_simulation.py \
 
 ## Мониторинг
 
-Стек поднимает Prometheus, Grafana и cAdvisor вместе с приложением.
-Grafana: <http://localhost:3000>, логин и пароль — `GRAFANA_ADMIN_USER` и
-`GRAFANA_ADMIN_PASSWORD` из `.env`. В папке Support Chat два дашборда:
-«Обзор» (доступность API, ошибки, задержки, ресурсы контейнеров и бизнес-метрики
-за 30 дней) и «Стресс-тест» (RPS, перцентили задержки, ошибки, CPU и память
-backend и PostgreSQL, очередь диалогов). Во время стресс-теста откройте
-дашборд «Стресс-тест».
+Стек поднимает Prometheus, Grafana, cAdvisor и postgres_exporter вместе с
+приложением. Grafana: <http://localhost:3000>, логин и пароль —
+`GRAFANA_ADMIN_USER` и `GRAFANA_ADMIN_PASSWORD` из `.env`. В папке Support Chat
+один дашборд «Обзор»: бизнес-показатели (созданные и активные обращения,
+очередь, операторы онлайн, подключения SignalR и качество поддержки за 30
+дней), золотые сигналы API, сервер PostgreSQL (соединения к `max_connections`,
+активные и ожидающие запросы, rollback и deadlock), пул соединений Npgsql,
+процесс .NET и загрузка контейнеров к лимитам с долей throttled периодов.
+Стресс-тест наблюдайте на тех же панелях дашборда «Обзор».
 
 Prometheus доступен только на loopback: <http://localhost:9090>. Пароль
 Grafana создаётся `scripts/generate-secrets.*`.

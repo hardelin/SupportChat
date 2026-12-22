@@ -85,8 +85,8 @@ builder.Services.AddSingleton<KnowledgeBaseService>();
 builder.Services.AddSingleton<IdempotencyService>();
 builder.Services.AddSingleton<ChatMetrics>();
 builder.Services.AddSingleton<AnalyticsService>();
+builder.Services.AddSingleton<BusinessMetricsService>();
 builder.Services.AddSingleton<DatabaseInitializer>();
-builder.Services.AddHostedService<BusinessMetricsHostedService>();
 builder.Services.AddHostedService<MaintenanceService>();
 builder.Services.AddSignalR();
 
@@ -128,6 +128,10 @@ if (metricsReportRequested)
         CancellationToken.None);
     return;
 }
+
+// Начальные значения бизнес-метрик нужны до приёма первых запросов; дальше
+// они меняются в точках изменения состояния диалогов и подключений.
+await app.Services.GetRequiredService<BusinessMetricsService>().RefreshAllSafelyAsync(CancellationToken.None);
 
 await app.RunAsync();
 

@@ -242,13 +242,13 @@ public sealed class ConversationRepository
         return value is null or DBNull ? null : Convert.ToDouble(value, System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    public async Task<IReadOnlyList<Guid>> FindInactiveAsync(
+    public async Task<IReadOnlyList<InactiveConversation>> FindInactiveAsync(
         NpgsqlConnection connection,
         TimeSpan inactivity,
         CancellationToken cancellationToken)
     {
         const string sql = """
-            SELECT id
+            SELECT id, status::text
             FROM support_chat.conversations
             WHERE status <> 'closed' AND updated_at < now() - @inactivity
             ORDER BY updated_at
@@ -256,14 +256,16 @@ public sealed class ConversationRepository
         await using NpgsqlCommand command = new(sql, connection);
         command.Parameters.AddWithValue("inactivity", inactivity);
 
-        List<Guid> ids = new();
+        List<InactiveConversation> items = new();
         await using NpgsqlDataReader reader = await command.ExecuteReaderAsync(cancellationToken);
         while (await reader.ReadAsync(cancellationToken))
         {
-            ids.Add(reader.GetGuid(0));
+            items.Add(new InactiveConversation(
+                reader.GetGuid(0),
+                EnumText.ParseStatus(reader.GetString(1))));
         }
 
-        return ids;
+        return items;
     }
 
     public async Task<int> DeleteClosedBeforeAsync(

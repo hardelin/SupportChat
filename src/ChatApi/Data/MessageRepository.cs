@@ -58,6 +58,26 @@ public sealed class MessageRepository
             text,
             cancellationToken);
 
+    public async Task<bool> HasOperatorMessageAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction transaction,
+        Guid conversationId,
+        CancellationToken cancellationToken)
+    {
+        const string sql = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM support_chat.messages
+                WHERE conversation_id = @conversation_id
+                  AND author_type = 'operator'
+            )
+            """;
+        await using NpgsqlCommand command = new(sql, connection, transaction);
+        command.Parameters.AddWithValue("conversation_id", conversationId);
+        object? value = await command.ExecuteScalarAsync(cancellationToken);
+        return value is true;
+    }
+
     public async Task<IReadOnlyList<Message>> ListAsync(
         NpgsqlConnection connection,
         Guid conversationId,

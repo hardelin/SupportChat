@@ -21,6 +21,8 @@ public sealed class ChatService(
     OperatorRepository operators,
     AnalyticsRepository analytics,
     IChatEvents events,
+    ChatMetrics metrics,
+    BusinessMetricsService businessMetrics,
     ILogger<ChatService> logger)
 {
     private const int DefaultWaitSeconds = 300;
@@ -78,6 +80,7 @@ public sealed class ChatService(
         int position = await conversations.GetQueuePositionAsync(connection, conversation.CreatedAt, cancellationToken);
         QueueInfo queue = await BuildQueueAsync(connection, position, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        metrics.ConversationCreated();
         await events.ConversationChangedAsync(conversationId, CancellationToken.None);
 
         return new CreateConversationResult(new ConversationDetails(conversation, queue), visitorToken);
@@ -227,6 +230,12 @@ public sealed class ChatService(
         }
 
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
+        bool firstOperatorResponse = actor.Type == ActorType.Operator
+            && !await messages.HasOperatorMessageAsync(
+                connection,
+                transaction,
+                conversationId,
+                cancellationToken);
         Message message = await messages.AddAsync(
             connection,
             transaction,
@@ -249,6 +258,11 @@ public sealed class ChatService(
         await transaction.CommitAsync(cancellationToken);
         await events.MessageCreatedAsync(conversationId, message, CancellationToken.None);
         await events.ConversationChangedAsync(conversationId, CancellationToken.None);
+        if (firstOperatorResponse)
+        {
+            await businessMetrics.RefreshAggregatesSafelyAsync(CancellationToken.None);
+        }
+
         return message;
     }
 
@@ -289,22 +303,27 @@ public sealed class ChatService(
             cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         await events.ConversationChangedAsync(conversationId, CancellationToken.None);
+        metrics.ConversationRated();
+        await businessMetrics.RefreshAggregatesSafelyAsync(CancellationToken.None);
         return rating;
     }
 
     public async Task<int> CloseInactiveAsync(CancellationToken cancellationToken)
     {
         await using NpgsqlConnection connection = await database.OpenAsync(cancellationToken);
-        IReadOnlyList<Guid> inactive = await conversations.FindInactiveAsync(connection, InactivityLimit, cancellationToken);
+        IReadOnlyList<InactiveConversation> inactive = await conversations.FindInactiveAsync(
+            connection,
+            InactivityLimit,
+            cancellationToken);
         int closed = 0;
 
-        foreach (Guid conversationId in inactive)
+        foreach (InactiveConversation conversation in inactive)
         {
             await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
             bool changed = await conversations.TryCloseInactiveAsync(
                 connection,
                 transaction,
-                conversationId,
+                conversation.Id,
                 InactivityLimit,
                 cancellationToken);
             if (!changed)
@@ -315,25 +334,27 @@ public sealed class ChatService(
             _ = await messages.AddSystemAsync(
                 connection,
                 transaction,
-                conversationId,
+                conversation.Id,
                 "Диалог закрыт по неактивности.",
                 cancellationToken);
             await analytics.AppendAsync(
                 connection,
                 transaction,
-                conversationId,
+                conversation.Id,
                 AnalyticsEventType.ConversationClosed,
                 null,
                 null,
                 null,
                 cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            await events.ConversationChangedAsync(conversationId, CancellationToken.None);
+            metrics.ConversationClosed(conversation.Status == ConversationStatus.Waiting);
+            await events.ConversationChangedAsync(conversation.Id, CancellationToken.None);
             closed++;
         }
 
         if (closed > 0)
         {
+            await businessMetrics.RefreshAggregatesSafelyAsync(CancellationToken.None);
             logger.LogInformation("Автоматически закрыто диалогов по неактивности: {Count}.", closed);
         }
 
@@ -404,6 +425,7 @@ public sealed class ChatService(
             cancellationToken,
             transaction) ?? throw new InvalidOperationException("Обновлённый диалог не найден.");
         await transaction.CommitAsync(cancellationToken);
+        metrics.ConversationTaken();
         await events.ConversationChangedAsync(existing.Id, CancellationToken.None);
         return new ConversationDetails(updated, null);
     }
@@ -420,6 +442,7 @@ public sealed class ChatService(
             return await GetDetailsAsync(connection, actor, existing.Id, cancellationToken);
         }
 
+        bool wasWaiting = existing.Status == ConversationStatus.Waiting;
         await using NpgsqlTransaction transaction = await connection.BeginTransactionAsync(cancellationToken);
         bool closed = await conversations.TryCloseAsync(
             connection,
@@ -458,7 +481,9 @@ public sealed class ChatService(
             cancellationToken,
             transaction) ?? throw new InvalidOperationException("Обновлённый диалог не найден.");
         await transaction.CommitAsync(cancellationToken);
+        metrics.ConversationClosed(wasWaiting);
         await events.ConversationChangedAsync(existing.Id, CancellationToken.None);
+        await businessMetrics.RefreshAggregatesSafelyAsync(CancellationToken.None);
         return new ConversationDetails(updated, null);
     }
 
